@@ -185,3 +185,51 @@ def test_report_includes_volume_and_sample_floor():
 def test_report_volume_is_none_when_missing_or_unreadable(raw):
     market = dict(MARKET) if raw is None else {**MARKET, "volumeNum": raw}
     assert build_report(market, BOOK, make_conn())["volume"] is None
+
+
+# validate_amount is looked up on the module inside each test (not imported at the top),
+# so that until it exists only these tests fail and the rest of the file still runs.
+from trustcheck import report as report_module
+
+
+# Protects the happy path: whole and fractional dollar amounts up to the $1,000,000 cap
+# are accepted and always come back as floats.
+@pytest.mark.parametrize("x", [1, 100, 250.5, 1_000_000])
+def test_validate_amount_accepts_valid_amounts_and_returns_floats(x):
+    result = report_module.validate_amount(x)
+    assert isinstance(result, float)
+    assert result == x
+
+
+# Protects against bad input slipping through: text, None, booleans (which are ints in
+# Python), NaN, infinity, zero, negatives and anything over the $1,000,000 cap.
+@pytest.mark.parametrize("x", ["100", None, True, False, float("nan"), float("inf"),
+                               0, -5, 1_000_001])
+def test_validate_amount_rejects_invalid_amounts(x):
+    with pytest.raises(ValueError):
+        report_module.validate_amount(x)
+
+
+# Protects that a single custom amount replaces the fixed sizes instead of being added to them.
+def test_build_report_with_one_custom_amount_has_exactly_one_cost():
+    report = build_report(MARKET, BOOK, make_conn(), amounts=(250,))
+    assert len(report["costs"]) == 1
+    assert report["costs"][0]["dollars"] == 250
+
+
+# Protects that custom amounts keep the order they were given in (not sorted).
+def test_build_report_keeps_custom_amounts_in_the_order_given():
+    report = build_report(MARKET, BOOK, make_conn(), amounts=(100, 5000))
+    assert [c["dollars"] for c in report["costs"]] == [100, 5000]
+
+
+# Protects that build_report validates every amount, so a bad one can't reach trade_cost.
+def test_build_report_rejects_an_invalid_amount():
+    with pytest.raises(ValueError):
+        build_report(MARKET, BOOK, make_conn(), amounts=(100, -5))
+
+
+# Protects v1 behaviour: leaving out amounts still gives the three fixed sizes.
+def test_build_report_without_amounts_uses_the_fixed_sizes():
+    report = build_report(MARKET, BOOK, make_conn())
+    assert [c["dollars"] for c in report["costs"]] == [100, 500, 1000]
