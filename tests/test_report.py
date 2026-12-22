@@ -233,3 +233,18 @@ def test_build_report_rejects_an_invalid_amount():
 def test_build_report_without_amounts_uses_the_fixed_sizes():
     report = build_report(MARKET, BOOK, make_conn())
     assert [c["dollars"] for c in report["costs"]] == [100, 500, 1000]
+
+
+# Protects the display of amounts: whole dollars have no decimals, anything else shows cents.
+@pytest.mark.parametrize("amount, expected", [
+    (100.0, "$100"),
+    (5000.0, "$5,000"),
+    (250.5, "$250.50"),
+])
+def test_format_dollars(amount, expected):
+    assert report_module.format_dollars(amount) == expected
+
+
+# Protects the sentence view: validated amounts are floats, and must not show as "$100.0".
+def test_cost_line_shows_whole_dollar_amounts_without_decimals():
+    assert cost_line(cost(dollars=100.0)).startswith("$100:")

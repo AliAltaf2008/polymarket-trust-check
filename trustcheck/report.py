@@ -1,7 +1,9 @@
 from trustcheck.orderbook import book_flags, fee_schedule_for, trade_cost
 from trustcheck.stats import similar_record
+import math
 
 TRADE_SIZES = (100, 500, 1000)
+MAX_AMOUNT= 1_000_000
 
 def sample_volume_floor(conn):
     """Smallest volume among the markets the similar-market record uses, or None if there are none."""
@@ -24,10 +26,28 @@ def _market_volume(market):
     except (TypeError, ValueError):
         return None
 
-def build_report(market, book, conn):
+def validate_amount(amount):
+    """Return amount as a float or an error if the amount isnt a usable dollar amount"""
+    if isinstance(amount, bool):
+        raise ValueError("Amount should be a number, not true or false")
+
+    if not isinstance(amount, (int, float)):
+        raise ValueError(f"amount must be a number, received {amount!r}")
+
+    if not math.isfinite(amount):
+        raise ValueError('amount must be a finite number')
+
+    if amount <= 0 or amount > MAX_AMOUNT:
+        raise ValueError(f"amount must be above $0 and at most ${MAX_AMOUNT:,}")
+
+    return float(amount)
+
+def build_report(market, book, conn, amounts= TRADE_SIZES):
+    amounts = [validate_amount(a) for a in amounts]
     schedule = fee_schedule_for(market)
 
-    costs = [dict(trade_cost(book, d, schedule), dollars = d) for d in TRADE_SIZES]
+
+    costs = [dict(trade_cost(book, d, schedule), dollars = d) for d in amounts]
 
     mid = costs[0]["mid"]
     spread = costs[0]["spread"]
@@ -54,19 +74,26 @@ def build_report(market, book, conn):
         "sample_floor": sample_volume_floor(conn),
     }
 
+def format_dollars(amount):
+    """Format dollar amounts as text"""
+    if amount == int(amount):
+        return f"${amount:,.0f}"
+
+    return f"${amount:,.2f}"
+
 def cost_line(c):
-    d = c["dollars"]
+    d = format_dollars(c["dollars"])
 
     if c["shares"] == 0:
-        return f"${d}: nothing to buy (no asks)"
+        return f"{d}: nothing to buy (no asks)"
 
     note = f" (only ${c['spent']:.2f} fillable)" if c["unfilled"] > 0 else ""
 
     if c["total_cost"] is None:
-        return (f"${d}: you'd pay about {c['avg_price'] * 100:.1f}¢/share, fee ${c['fee']:.2f}. "
+        return (f"{d}: you'd pay about {c['avg_price'] * 100:.1f}¢/share, fee ${c['fee']:.2f}. "
                 f"Trade cost can't be measured: no bids{note}")
 
-    return (f"${d}: trade cost ${c['cost_dollars']:.2f} + fee ${c['fee']:.2f} "
+    return (f"{d}: trade cost ${c['cost_dollars']:.2f} + fee ${c['fee']:.2f} "
             f"= ${c['total_cost']:.2f} ({c['total_pct']:.1%}){note}")
 
 def cost_per_share(c):

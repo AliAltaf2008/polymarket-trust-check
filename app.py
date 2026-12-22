@@ -7,7 +7,7 @@ from trustcheck.api import fetch_event_by_slug, fetch_order_book
 from trustcheck.db import get_connection
 from trustcheck.lookup import candidate_markets, choosable, parse_polymarket_url
 from trustcheck.orderbook import parse_book
-from trustcheck.report import build_report, cost_line, cost_per_share, similar_line
+from trustcheck.report import build_report, cost_line, cost_per_share, format_dollars, similar_line
 
 st.set_page_config(page_title="Polychecker", page_icon="🔍", layout="centered")
 
@@ -41,7 +41,7 @@ def cost_bar(c, max_pct):
     fee_w = c["fee"] / base * 100
     return (
         '<div style="display:flex;align-items:center;gap:10px;margin:8px 0">'
-        f'<div style="width:70px;font-weight:600">&#36;{c["dollars"]:,}</div>'
+        f'<div style="width:70px;font-weight:600">{format_dollars(c["dollars"]).replace("$", "&#36;")}</div>'
         '<div style="flex:1;background:rgba(128,128,128,.18);border-radius:6px;height:18px;'
         'display:flex;overflow:hidden">'
         f'<div style="width:{trade_w:.1f}%;background:{BLUE}"></div>'
@@ -178,14 +178,14 @@ if url:
         for col, c in zip(cols, costs):
             with col:
                 if c["shares"] == 0:
-                    col.metric(f"${c['dollars']:,}", "n/a")
+                    col.metric(format_dollars(c["dollars"]), "n/a")
                     col.caption("nothing to buy")
                 elif c["total_cost"] is None:
-                    col.metric(f"${c['dollars']:,}", cents(c["avg_price"]),
+                    col.metric(format_dollars(c["dollars"]), cents(c["avg_price"]),
                                help="Average price per share. No trade cost without a midpoint.")
                     col.caption(esc(f"fee ${c['fee']:.2f}"))
                 else:
-                    col.metric(f"${c['dollars']:,}", f"{c['total_pct']:.1%}")
+                    col.metric(format_dollars(c["dollars"]), f"{c['total_pct']:.1%}")
                     col.caption(esc(f"${c['total_cost']:.2f} total = ${c['cost_dollars']:.2f} cost + ${c['fee']:.2f} fee"))
                     # None means it can't be measured, so the line is skipped rather than showing a fake number.
                     per_share = cost_per_share(c)
