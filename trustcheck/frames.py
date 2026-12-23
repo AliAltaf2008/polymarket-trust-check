@@ -1,5 +1,6 @@
 import json
 import pandas as pd
+import numpy as np
 
 from trustcheck.ingest import is_recurring
 from trustcheck.stats import MIN_SAMPLE, bucket_bounds, bucket_index, wilson_interval
@@ -54,3 +55,24 @@ def similar_record_frame(df, price, exclude_recurring=False):
         "enough": n >= MIN_SAMPLE,
     }
 
+def event_interval(df, price, exclude_recurring=False, n_resamples=10_000, seed=0):
+    mask = df["bucket"] == bucket_index(price)
+    if exclude_recurring:
+        mask = mask & ~df["recurring"]
+
+    events = df[mask].groupby("event_id")["yes"].agg(["sum", "count"])
+
+    n_events = len(events)
+    if n_events == 0:
+        return None
+    
+    yes = events["sum"].to_numpy()
+    markets = events["count"].to_numpy()
+
+    rng = np.random.default_rng(seed)
+    draws = rng.integers(0, n_events, size=(n_resamples, n_events))
+
+    rates = yes[draws].sum(axis=1) / markets[draws].sum(axis=1)
+
+    low, high = np.percentile(rates, [2.5, 97.5])
+    return float(low), float(high)
