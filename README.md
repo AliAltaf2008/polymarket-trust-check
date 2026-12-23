@@ -201,6 +201,28 @@ A best bid under $100 lowers the rating by one step.
   0–5% bucket would blend them and overstate the chance for a 0.2¢ market. There are enough markets
   at low prices to split them and still keep every bucket above 30.
 
+### Do related markets make the 95% range too narrow?
+
+The Wilson range assumes every market is independent, but some belong to the same event: the 1,479
+markets come from 1,072 events. To check whether that matters, `event_interval` in
+`trustcheck/frames.py` redraws whole events at random 10,000 times (a bootstrap) and takes the
+middle 95% of the YES rates.
+
+| Bucket | Markets | Events | Wilson range | Event range |
+|---|---|---|---|---|
+| 0–1% | 387 | 265 | 0.0–1.0% | 0.0–0.0% |
+| 1–5% | 276 | 258 | 1.7–6.1% | 1.4–5.4% |
+| 5–10% | 113 | 105 | 8.2–20.8% | 7.4–19.8% |
+| 10–20% | 138 | 122 | 14.4–27.8% | 13.8–27.1% |
+| 20–30% | 75 | 75 | 14.7–33.3% | 13.3–32.0% |
+| 30–50% | 120 | 118 | 37.2–54.7% | 37.0–54.6% |
+| 50–70% | 154 | 147 | 42.8–58.4% | 42.6–58.7% |
+| 70–100% | 216 | 202 | 84.0–92.4% | 84.2–93.1% |
+
+In the buckets from 1% up, the two ranges nearly agree, so related markets make little difference and
+the card uses Wilson. The 0–1% row can't be checked this way: with no YES markets to draw, resampling
+always gives 0%, which looks certain but isn't. `python check_buckets.py` prints this comparison.
+
 ## Limitations
 
 1. **Buys only.** It doesn't cost selling.
