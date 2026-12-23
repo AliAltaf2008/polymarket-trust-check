@@ -383,3 +383,26 @@ def test_zero_yes_bucket_gives_a_zero_rate_and_a_real_interval():
     low, high = result["interval"]
     assert low == 0.0
     assert high > 0
+
+
+from trustcheck.stats import flip_record
+
+
+def test_flip_record_turns_yes_into_no():
+    conn = make_conn()
+    save_many(conn, 0.03, yes=9, no=267)
+    original = similar_record(conn, 0.03)
+    flipped = flip_record(original)
+    assert (flipped["hits"], flipped["n"], flipped["side"]) == (267, 276, "no")
+    assert flipped["bucket"] == pytest.approx((0.95, 0.99))
+    assert flipped["rate"] == pytest.approx(267 / 276)
+    # Flipping must agree with working out the interval for NO directly.
+    assert flipped["interval"] == pytest.approx(wilson_interval(267, 276))
+    assert "side" not in original
+
+
+def test_flip_record_handles_an_empty_bucket():
+    flipped = flip_record(similar_record(make_conn(), 0.03))
+    assert flipped["hits"] == 0
+    assert flipped["rate"] is None
+    assert flipped["interval"] is None

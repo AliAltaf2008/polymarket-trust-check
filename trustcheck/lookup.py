@@ -68,3 +68,19 @@ def choosable(markets):
     traded = [m for m in markets if _volume(m) > 0]
     return sort_candidates(traded or markets)
 
+
+def token_for_side(market, side):
+    """The token id whose order book to read when buying `side` ("yes" or "no")."""
+    if side not in ("yes", "no"):
+        raise ValueError(f"side must be 'yes' or 'no', got {side!r}")
+
+    tokens = json.loads(market["clobTokenIds"])
+    outcomes = json.loads(market.get("outcomes") or "[]")
+
+    # Trust the market's own outcome names when it has them. Otherwise YES is first, NO is second.
+    name = side.capitalize()
+    position = outcomes.index(name) if name in outcomes else ("yes", "no").index(side)
+
+    if position >= len(tokens):
+        raise ValueError(f"this market has no {side.upper()} order book")
+    return tokens[position]

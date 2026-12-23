@@ -10,7 +10,7 @@
 
 Paste a Polymarket link, pick a market (if the event has several), and PolyChecker shows:
 
-- **The cost to buy YES right now** at $100, $500 and $1,000. It walks the live order book from the
+- **The cost to buy YES or NO right now** for the amount you enter. It walks the live order book from the
   cheapest offer upward, the way a real buy order would fill, and splits the cost into a
   *trade cost* (paying more than the midpoint) and Polymarket's *taker fee*.
 - **Warnings** about the order book: a wide spread, a thin best bid, or a side with no orders.
@@ -118,7 +118,9 @@ The tests don't need the database or the internet.
 
 ## Methodology
 
-### Cost to buy YES
+### Cost to buy
+
+Buying NO uses NO's own order book, with the same maths.
 
 - **Midpoint** is the reference price: halfway between the best bid and the best ask.
   Spread = best ask − best bid.
@@ -143,6 +145,24 @@ The tests don't need the database or the internet.
 - With no bids there is no midpoint, so the trade cost can't be measured. The card shows the average
   price and the fee instead.
 
+### Break-even chance
+
+Amount spent ÷ shares kept after the fee. A winning share pays $1, so this is how likely the
+outcome must be for the buy to cover its costs.
+
+### Trading conditions rating
+
+A rough guide to how easy and cheap one side is to trade. It does not rate the outcome. It always
+uses a $100 buy, so it doesn't change with the amount entered. The cutoffs are our own choice.
+
+| Rating | Total cost of a $100 buy |
+|---|---|
+| Smooth | up to 3% |
+| Mixed | over 3%, up to 10% |
+| Rough | over 10%, or $100 can't be filled, or one side of the book is empty |
+
+A best bid under $100 lowers the rating by one step.
+
 ### Warnings
 
 | Warning | When it shows |
@@ -161,6 +181,10 @@ The tests don't need the database or the internet.
 - **Which price:** the YES price 7 days before the market's anchor time (the earlier of its
   scheduled end date and its actual close time). The nearest point in the price history is used,
   and only if it is within 6 hours of that moment. Otherwise the market is dropped.
+- **NO side:** a NO price is looked up as its YES equivalent (NO at 97¢ is YES at 3¢), and the result
+  is flipped (9 of 276 YES becomes 267 of 276 NO).
+- **Markets that end much later:** the card shows a note when the end date is more than 30 days
+  away, because the record uses prices from 7 days before close.
 - **Price buckets:** the current midpoint is placed in one of these ranges (`BUCKET_EDGES` in
   `trustcheck/stats.py`). A price exactly on an edge goes to the upper bucket:
 
@@ -179,7 +203,7 @@ The tests don't need the database or the internet.
 
 ## Limitations
 
-1. **YES-side buys only.** It doesn't cost selling, or buying NO.
+1. **Buys only.** It doesn't cost selling.
 2. **One snapshot.** The order book is read once, when the page loads. Prices move, so reload to
    refresh.
 3. **Volume-based taker rebates are ignored.** The fee shown is the full taker fee.

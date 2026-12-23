@@ -204,3 +204,27 @@ def test_the_result_is_sorted_by_volume():
 
 def test_choosable_of_nothing_is_empty():
     assert choosable([]) == []
+
+
+from trustcheck.lookup import token_for_side
+
+
+def test_token_for_side_uses_first_for_yes_and_second_for_no():
+    assert token_for_side({"clobTokenIds": '["a","b"]'}, "yes") == "a"
+    assert token_for_side({"clobTokenIds": '["a","b"]'}, "no") == "b"
+
+
+def test_token_for_side_follows_the_outcome_names():
+    market = {"clobTokenIds": '["a","b"]', "outcomes": '["No","Yes"]'}
+    assert token_for_side(market, "yes") == "b"
+    assert token_for_side(market, "no") == "a"
+
+
+def test_token_for_side_raises_when_the_no_token_is_missing():
+    with pytest.raises(ValueError, match="NO"):
+        token_for_side({"clobTokenIds": '["a"]'}, "no")
+
+
+def test_token_for_side_rejects_other_sides():
+    with pytest.raises(ValueError):
+        token_for_side({"clobTokenIds": '["a","b"]'}, "maybe")
