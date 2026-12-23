@@ -36,6 +36,9 @@ def http_error(status):
 def server(monkeypatch, tmp_path):
     # Imported here, not at the top, so the rest of the suite still runs until server.py exists.
     module = importlib.import_module("server")
+    # Start empty, so one test's data is never reused by the next.
+    module.book_cache.clear()
+    module.event_cache.clear()
 
     # A small real database file: 2 YES and 48 NO, all priced at 3 cents.
     path = tmp_path / "test.db"
@@ -154,3 +157,121 @@ def test_a_failed_order_book_is_502(client, server, monkeypatch):
         raise httpx.ConnectError("no connection")
     monkeypatch.setattr(server, "fetch_order_book", fail)
     assert get_report(client).status_code == 502
+
+
+# ---------- The order-book cache ----------
+
+@pytest.fixture
+def clock(server, monkeypatch):
+    """A clock the test moves by hand, so nothing has to wait 10 real seconds."""
+    now = {"seconds": 1000.0}
+    monkeypatch.setattr(server, "monotonic", lambda: now["seconds"])
+    return now
+
+
+@pytest.fixture
+def fetched(server, monkeypatch):
+    """The tokens whose order book was really fetched, in order."""
+    tokens = []
+
+    def fetch(token):
+        tokens.append(token)
+        return BOOKS[token]
+    monkeypatch.setattr(server, "fetch_order_book", fetch)
+    return tokens
+
+
+def test_a_book_is_reused_for_a_few_seconds_even_for_another_amount(client, clock, fetched):
+    get_report(client, amount=100)
+    clock["seconds"] += 9
+    body = get_report(client, amount=500).json()
+    assert fetched == ["big-yes"]
+    assert body["costs"][0]["dollars"] == 500      # the book is reused, not the old answer
+
+
+def test_a_book_is_fetched_again_once_it_is_10_seconds_old(client, clock, fetched):
+    get_report(client)
+    clock["seconds"] += 10
+    get_report(client)
+    assert fetched == ["big-yes", "big-yes"]
+
+
+def test_yes_and_no_books_are_kept_apart(client, clock, fetched):
+    get_report(client, side="yes")
+    assert get_report(client, side="no").json()["mid"] == pytest.approx(0.97)
+    assert fetched == ["big-yes", "big-no"]
+
+
+def test_a_failed_fetch_is_not_saved(client, server, monkeypatch, clock):
+    def fail(token):
+        raise httpx.ConnectError("no connection")
+    monkeypatch.setattr(server, "fetch_order_book", fail)
+    assert get_report(client).status_code == 502
+    monkeypatch.setattr(server, "fetch_order_book", lambda token: BOOKS[token])
+    assert get_report(client).status_code == 200
+
+
+@pytest.fixture
+def events_fetched(server, monkeypatch):
+    """The event slugs that were really fetched, in order."""
+    slugs = []
+
+    def fetch(slug):
+        slugs.append(slug)
+        return EVENT
+    monkeypatch.setattr(server, "fetch_event_by_slug", fetch)
+    return slugs
+
+
+def test_markets_and_report_share_one_event_for_a_minute(client, clock, events_fetched):
+    client.get("/markets", params={"url": LINK})
+    clock["seconds"] += 59
+    get_report(client)
+    assert events_fetched == ["big-event"]
+
+
+def test_an_event_is_fetched_again_once_it_is_a_minute_old(client, clock, events_fetched):
+    get_report(client)
+    clock["seconds"] += 60
+    get_report(client)
+    assert events_fetched == ["big-event", "big-event"]
+
+
+def test_the_book_is_refreshed_while_the_event_is_still_saved(client, clock, events_fetched, fetched):
+    get_report(client)
+    clock["seconds"] += 30
+    get_report(client)
+    assert events_fetched == ["big-event"]
+    assert fetched == ["big-yes", "big-yes"]
+
+
+def test_different_events_are_kept_apart(client, clock, events_fetched):
+    get_report(client, event="one")
+    get_report(client, event="two")
+    assert events_fetched == ["one", "two"]
+
+
+def test_expired_books_are_dropped(client, server, clock, fetched):
+    get_report(client, side="yes")
+    clock["seconds"] += 11
+    get_report(client, side="no")
+    assert list(server.book_cache) == ["big-no"]
+
+
+# ---------- Nothing gets lost on the way out ----------
+
+@pytest.mark.parametrize("side", ["yes", "no"])
+def test_report_sends_every_field_build_report_makes(client, server, monkeypatch, side):
+    # A Pydantic response model silently drops any field it doesn't list. This catches that.
+    made = {}
+    real = server.build_report
+
+    def spy(*args, **kwargs):
+        made.update(real(*args, **kwargs))
+        return dict(made)
+    monkeypatch.setattr(server, "build_report", spy)
+    body = get_report(client, side=side).json()
+    assert set(made) <= set(body)
+    for part in ("rating", "similar_all", "similar_no_recurring"):
+        assert set(made[part]) <= set(body[part])
+    assert set(made["costs"][0]) <= set(body["costs"][0])

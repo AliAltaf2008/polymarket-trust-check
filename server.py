@@ -1,4 +1,5 @@
 import json
+from time import monotonic
 from typing import Annotated, Literal
 
 import httpx
@@ -11,6 +12,13 @@ from trustcheck.orderbook import parse_book
 from trustcheck.report import MAX_AMOUNT, break_even, build_report
 
 app = FastAPI(title="PolyChecker API")
+
+# Recent answers from Polymarket: key -> (when it was fetched, the value).
+# Order books change constantly, so they are kept only briefly. Questions, rules and fees rarely change.
+BOOK_CACHE_SECONDS = 10
+EVENT_CACHE_SECONDS = 60
+book_cache = {}       # key: token
+event_cache = {}      # key: event slug
 
 
 def ask_polymarket(fetch, arg):
@@ -25,6 +33,38 @@ def ask_polymarket(fetch, arg):
     except httpx.RequestError:
         # Polymarket never answered: no connection, or it took too long.
         raise HTTPException(status_code=502, detail="Couldn't reach Polymarket")
+
+
+def cached(cache, seconds, key, fetch):
+    """The saved value for key if it is recent enough. Otherwise fetch a new one and save it."""
+    now = monotonic()
+
+    saved = cache.get(key)
+    if saved is not None and now - saved[0] < seconds:
+        return saved[1]
+
+    # If this fails it raises, so an error is never saved.
+    value = fetch()
+
+    # Drop expired entries, so the cache doesn't keep growing while the server runs.
+    for old_key, (fetched_at, _) in list(cache.items()):
+        if now - fetched_at >= seconds:
+            cache.pop(old_key, None)
+
+    cache[key] = (now, value)
+    return value
+
+
+def get_event(slug):
+    """An event and its markets, reusing one fetched in the last minute."""
+    return cached(event_cache, EVENT_CACHE_SECONDS, slug,
+                  lambda: ask_polymarket(fetch_event_by_slug, slug))
+
+
+def get_book(token):
+    """The order book for a token, reusing one fetched in the last few seconds."""
+    return cached(book_cache, BOOK_CACHE_SECONDS, token,
+                  lambda: parse_book(ask_polymarket(fetch_order_book, token)))
 
 
 def yes_price(m):
@@ -52,7 +92,7 @@ def markets(url: str):
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-    event = ask_polymarket(fetch_event_by_slug, event_slug)
+    event = get_event(event_slug)
 
     try:
         found = choosable(candidate_markets(event, market_slug))
@@ -68,7 +108,7 @@ def report(
     amount: Annotated[float, Query(gt=0, le=MAX_AMOUNT)],
     side: Literal["yes", "no"] = "yes"
 ):
-    event_data = ask_polymarket(fetch_event_by_slug, event)
+    event_data = get_event(event)
 
     try:
         chosen = candidate_markets(event_data, market)[0]
@@ -76,7 +116,7 @@ def report(
     except ValueError as e:
         raise HTTPException(status_code=404, detail = str(e))
 
-    book = parse_book(ask_polymarket(fetch_order_book, token))
+    book = get_book(token)
 
     conn = get_connection()
     try:
@@ -88,4 +128,3 @@ def report(
         cost["break_even"] = break_even(cost)
 
     return result
-    
