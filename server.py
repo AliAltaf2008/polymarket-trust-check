@@ -8,6 +8,7 @@ from fastapi import FastAPI, HTTPException, Query
 from trustcheck.api import fetch_event_by_slug, fetch_order_book
 from trustcheck.db import get_connection
 from trustcheck.lookup import candidate_markets, choosable, parse_polymarket_url, token_for_side
+from trustcheck.models import MarketList, Report
 from trustcheck.orderbook import parse_book
 from trustcheck.report import MAX_AMOUNT, break_even, build_report
 
@@ -86,7 +87,7 @@ def market_option(m):
 
 
 @app.get("/markets")
-def markets(url: str):
+def markets(url: str) -> MarketList:
     try:
         event_slug, market_slug = parse_polymarket_url(url)
     except ValueError as e:
@@ -106,8 +107,8 @@ def report(
     event: str,
     market: str,
     amount: Annotated[float, Query(gt=0, le=MAX_AMOUNT)],
-    side: Literal["yes", "no"] = "yes"
-):
+    side: Literal["yes", "no"] = "yes",
+) -> Report:
     event_data = get_event(event)
 
     try:
