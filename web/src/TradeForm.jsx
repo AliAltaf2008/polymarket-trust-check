@@ -1,82 +1,125 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import Avatar from "./Avatar.jsx";
+import Report from "./Report.jsx";
+import { price } from "./format.js";
 
 const QUICK_PICKS = [100, 500, 1000];
+const MAX_AMOUNT = 1000000;
 
-export default function TradeForm({ event, market }) {
+export default function TradeForm({ event, market, onChangeMarket }) {
   const [amount, setAmount] = useState("100");
   const [side, setSide] = useState("yes");
   const [report, setReport] = useState(null);
   const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
 
-  async function handleSubmit(e) {
-    e.preventDefault();
-    setError("");
-    setReport(null);
-    setLoading(true);
+  const dollars = Number(amount.replace(/[$,\s]/g, ""));
+  const validAmount = dollars >= 1 && dollars <= MAX_AMOUNT;
 
-    try {
-      const query = new URLSearchParams({ event, market: market.slug, amount, side });
-      const response = await fetch(`/api/report?${query}`);
-      const data = await response.json();
+  const prices = {
+    yes: market.yes_price,
+    no: market.yes_price === null ? null : 1 - market.yes_price,
+  };
 
-      if (response.ok) {
-        setReport(data);
-      } else if (response.status === 422) {
-        setError("Enter an amount between $1 and $1,000,000");
-      } else {
-        setError(data.detail);
-      }
-    } catch {
-      setError("Could not reach the PolyChecker Server");
-    } finally {
-      setLoading(false);
+  useEffect(() => {
+    if (!validAmount) {
+      return;
     }
-  }
+
+    const controller = new AbortController();
+
+    async function loadReport() {
+      setError("");
+      try {
+        const query = new URLSearchParams({ event, market: market.slug, amount: dollars, side });
+        const response = await fetch(`/api/report?${query}`, { signal: controller.signal });
+        const data = await response.json();
+
+        if (response.ok) {
+          setReport(data);
+        } else {
+          setReport(null);
+          setError(typeof data.detail === "string" ? data.detail : "Something you entered isn't valid.");
+        }
+      } catch {
+        if (controller.signal.aborted) {
+          return;
+        }
+        setReport(null);
+        setError("Could not reach the PolyChecker server");
+      }
+      if (!controller.signal.aborted) {
+        setLoading(false);
+      }
+    }
+
+    setLoading(true);
+    const timer = setTimeout(loadReport, 300);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [event, market.slug, dollars, validAmount, side]);
 
   return (
-    <section>
-      <h2>{market.question}</h2>
+    <>
+      <div className="trade slide-in">
+        <div className="trade-title">
+          <Avatar name={market.name} image={market.image} large />
+          <div>
+            <h2>{market.question}</h2>
+            {onChangeMarket && (
+              <button type="button" className="text-button" onClick={onChangeMarket}>
+                Change market
+              </button>
+            )}
+          </div>
+        </div>
 
-      <form onSubmit={handleSubmit}>
-        <fieldset>
-          <legend>Side</legend>
+        <div className="sides" role="group" aria-label="Side">
           {["yes", "no"].map((option) => (
-            <label key={option}>
-              <input
-                type="radio"
-                name="side"
-                value={option}
-                checked={side === option}
-                onChange={(e) => setSide(e.target.value)}
-              />
-              {option.toUpperCase()}
-            </label>
+            <button
+              key={option}
+              type="button"
+              className={`side side-${option}`}
+              aria-pressed={side === option}
+              onClick={() => setSide(option)}
+            >
+              {option.toUpperCase()} {prices[option] !== null && price(prices[option])}
+            </button>
           ))}
-        </fieldset>
+        </div>
 
-        <label htmlFor="amount">Amount ($)</label>
-        <input
-          id="amount"
-          type="number"
-          min="1"
-          max="1000000"
-          step="any"
-          value={amount}
-          onChange={(e) => setAmount(e.target.value)}
-          required
-        />
-        {QUICK_PICKS.map((pick) => (
-          <button key={pick} type="button" onClick={() => setAmount(String(pick))}>
-            ${pick.toLocaleString()}
-          </button>
-        ))}
+        <div className="amount-row">
+          <label htmlFor="amount">Amount</label>
+          {QUICK_PICKS.map((pick) => (
+            <button key={pick} type="button" className="chip" onClick={() => setAmount(String(pick))}>
+              ${pick.toLocaleString("en-US")}
+            </button>
+          ))}
+          <div className="amount-box">
+            <span aria-hidden="true">$</span>
+            <input
+              id="amount"
+              inputMode="decimal"
+              autoComplete="off"
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+            />
+          </div>
+        </div>
 
-        <button disabled={loading}>{loading ? "Checking..." : "Check cost"}</button>
-      </form>
+        {!validAmount && (
+          <p className="error" role="alert">Enter an amount from $1 to $1,000,000.</p>
+        )}
+        {validAmount && error && <p className="error" role="alert">{error}</p>}
+        {validAmount && loading && !report && (
+          <p className="muted" role="status">Reading the live order book...</p>
+        )}
+      </div>
 
-      {error && <p role="alert">{error}</p>}
-      {report && <pre>{JSON.stringify(report, null, 2)}</pre>}
-    </section>
+      {report && <Report report={report} updating={loading || !validAmount} />}
+    </>
   );
 }

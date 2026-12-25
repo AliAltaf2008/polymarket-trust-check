@@ -11,12 +11,15 @@ from pydantic import BaseModel
 class MarketOption(BaseModel):
     slug: str
     question: str
+    name: str
+    image: str | None
     yes_price: float | None
     volume: float
 
 
 class MarketList(BaseModel):
     event: str
+    title: str
     markets: list[MarketOption]
 
 

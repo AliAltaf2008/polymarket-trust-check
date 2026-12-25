@@ -1,61 +1,125 @@
-import { useState } from "react"
-import MarketList from "./MarketList.jsx"
-import TradeForm from "./TradeForm.jsx"
+import { useEffect, useRef, useState } from "react";
+import MarketList from "./MarketList.jsx";
+import TradeForm from "./TradeForm.jsx";
+import { scrollTo } from "./scroll.js";
+
+const EXAMPLE = "https://polymarket.com/event/democratic-presidential-nominee-2028";
+const DISCLAIMER = "Unofficial and not affiliated with Polymarket. Informational only, not advice.";
 
 export default function App() {
   const [link, setLink] = useState("");
   const [result, setResult] = useState(null);
   const [error, setError] = useState("");
   const [selected, setSelected] = useState(null);
+  const [loading, setLoading] = useState(false);
 
-  async function handleSubmit(event) {
-    event.preventDefault();
+  const linkBox = useRef(null);
+  const results = useRef(null);
+
+  useEffect(() => {
+    if (result) {
+      scrollTo(results.current);
+      results.current.focus({ preventScroll: true });
+    }
+  }, [result, selected]);
+
+  async function findMarkets(url) {
     setError("");
     setResult(null);
     setSelected(null);
+    setLoading(true);
 
     try {
-      const response = await fetch(`/api/markets?url=${encodeURIComponent(link)}`);
+      const response = await fetch(`/api/markets?url=${encodeURIComponent(url)}`);
       // javascript has to convert the json to a javascript object
       const data = await response.json();
-      
-      if (response.ok) {
-        setResult(data);
 
-      } else {
+      if (!response.ok) {
         setError(data.detail);
+      } else if (data.markets.length === 0) {
+        setError("This event has no open markets to check.");
+      } else {
+        setResult(data);
+        setSelected(data.markets.length === 1 ? data.markets[0] : null);
       }
-
     } catch {
-      setError("Could not reach the polychecker server")
+      setError("Could not reach the PolyChecker server");
+    } finally {
+      setLoading(false);
     }
+  }
 
+  function handleSubmit(event) {
+    event.preventDefault();
+    findMarkets(link);
+  }
+
+  function tryExample() {
+    setLink(EXAMPLE);
+    findMarkets(EXAMPLE);
+  }
+
+  function startAgain() {
+    scrollTo(linkBox.current);
+    document.getElementById("link").focus({ preventScroll: true });
   }
 
   return (
     <main>
-      <h1>PolyChecker</h1>
-      <form onSubmit={handleSubmit}>
-        <label htmlFor="link">Polymarket link</label>
-        <input
-          id="link"
-          value={link}
-          onChange={(event) => setLink(event.target.value)}
-          placeholder="Polymarket link..."
-          required
-        />
-        <button>Find Markets</button>
-      </form>
+      <section className="hero" ref={linkBox}>
+        <div className="hero-middle">
+          <div>
+            <h1>PolyChecker</h1>
+            <p className="tagline">
+              See what a Polymarket trade would really cost, and how similar markets turned out.
+            </p>
+          </div>
 
-      {error && <p role="alert">{error}</p>}
+          <form className="link-form" onSubmit={handleSubmit}>
+            <label htmlFor="link">Paste a Polymarket link</label>
+            <div className="link-row">
+              <input
+                id="link"
+                value={link}
+                onChange={(event) => setLink(event.target.value)}
+                placeholder="https://polymarket.com/event/..."
+                autoComplete="off"
+                required
+              />
+              <button className="primary" disabled={loading}>
+                {loading ? "Checking..." : "Check it"}
+              </button>
+            </div>
+            {error && <p className="error" role="alert">{error}</p>}
+            <button type="button" className="text-button" onClick={tryExample} disabled={loading}>
+              Try it with the 2028 Democratic nominee
+            </button>
+          </form>
+        </div>
+        <p className="disclaimer">{DISCLAIMER}</p>
+      </section>
+
       {result && (
-        <MarketList markets={result.markets} selected={selected} onSelect={setSelected} />
-      )}
-      {selected && (
-        <TradeForm key={selected.slug} event={result.event} market={selected} />
-      )}
+        <section className="results" ref={results} tabIndex={-1} aria-label="Results">
+          {selected ? (
+            <TradeForm
+              key={selected.slug}
+              event={result.event}
+              market={selected}
+              onChangeMarket={result.markets.length > 1 ? () => setSelected(null) : null}
+            />
+          ) : (
+            <MarketList title={result.title} markets={result.markets} onSelect={setSelected} />
+          )}
 
-      <p>Informational only, not advice</p>
+          <footer>
+            <button type="button" className="text-button" onClick={startAgain}>
+              Check another link
+            </button>
+            <p className="disclaimer">{DISCLAIMER}</p>
+          </footer>
+        </section>
+      )}
     </main>
-  )
+  );
 }

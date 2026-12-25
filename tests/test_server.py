@@ -23,7 +23,7 @@ def raw_book(bid, ask):
             "tick_size": "0.01", "min_order_size": "5"}
 
 
-EVENT = {"markets": [raw_market("small", volumeNum=500), raw_market("big")]}
+EVENT = {"title": "The Big Event", "markets": [raw_market("small", volumeNum=500), raw_market("big")]}
 BOOKS = {"big-yes": raw_book(0.02, 0.04), "big-no": raw_book(0.96, 0.98)}
 
 
@@ -74,10 +74,37 @@ def test_markets_lists_the_event_with_the_highest_volume_first(client):
     assert response.status_code == 200
     body = response.json()
     assert body["event"] == "big-event"
+    assert body["title"] == "The Big Event"
     assert body["markets"] == [
-        {"slug": "big", "question": "Will big happen?", "yes_price": 0.03, "volume": 90_000},
-        {"slug": "small", "question": "Will small happen?", "yes_price": 0.03, "volume": 500},
+        {"slug": "big", "question": "Will big happen?", "name": "Will big happen?", "image": None,
+         "yes_price": 0.03, "volume": 90_000},
+        {"slug": "small", "question": "Will small happen?", "name": "Will small happen?", "image": None,
+         "yes_price": 0.03, "volume": 500},
     ]
+
+
+def first_market(client, server, monkeypatch, **overrides):
+    monkeypatch.setattr(server, "fetch_event_by_slug", lambda slug: {"markets": [raw_market("big", **overrides)]})
+    return client.get("/markets", params={"url": LINK}).json()["markets"][0]
+
+
+def test_markets_uses_the_short_name_when_there_is_one(client, server, monkeypatch):
+    assert first_market(client, server, monkeypatch, groupItemTitle="Gavin Newsom")["name"] == "Gavin Newsom"
+
+
+@pytest.mark.parametrize("fields, expected", [
+    ({"icon": "https://x.com/icon.png", "image": "https://x.com/image.png"}, "https://x.com/icon.png"),
+    ({"icon": "", "image": "https://x.com/image.png"}, "https://x.com/image.png"),
+    ({"icon": None, "image": None}, None),
+    ({"icon": "javascript:alert(1)"}, None),        # only a normal web address is passed on
+])
+def test_markets_gives_the_picture_if_there_is_a_usable_one(client, server, monkeypatch, fields, expected):
+    assert first_market(client, server, monkeypatch, **fields)["image"] == expected
+
+
+def test_markets_copes_with_an_event_that_has_no_title(client, server, monkeypatch):
+    monkeypatch.setattr(server, "fetch_event_by_slug", lambda slug: {"markets": [raw_market("big")]})
+    assert client.get("/markets", params={"url": LINK}).json()["title"] == ""
 
 
 def test_markets_gives_no_price_when_polymarket_sends_none(client, server, monkeypatch):

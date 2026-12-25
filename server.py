@@ -76,11 +76,22 @@ def yes_price(m):
         return None
 
 
+def picture(m):
+    """The web address of the market's picture, or None if Polymarket didn't send one."""
+    for address in (m.get("icon"), m.get("image")):
+        if isinstance(address, str) and address.startswith("https://"):
+            return address
+    return None
+
+
 def market_option(m):
-    """The four things the website's market list needs."""
+    """What the website's market list needs."""
     return {
         "slug": m["slug"],
         "question": m["question"],
+        # In an event with several markets this is the short name, like "Gavin Newsom".
+        "name": m.get("groupItemTitle") or m["question"],
+        "image": picture(m),
         "yes_price": yes_price(m),
         "volume": float(m.get("volumeNum") or 0),
     }
@@ -100,7 +111,11 @@ def markets(url: str) -> MarketList:
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
 
-    return {"event": event_slug, "markets": [market_option(m) for m in found]}
+    return {
+        "event": event_slug,
+        "title": event.get("title") or "",
+        "markets": [market_option(m) for m in found],
+    }
 
 #The parameters of the fcn report is what the user must put in so fastapi automatically creates boxes, etc for the user input
 @app.get("/report")
