@@ -7,3 +7,5 @@ data/
 .DS_Store
 scratch.py
 *.log
+web/node_modules/
+web/dist/

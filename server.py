@@ -102,6 +102,7 @@ def markets(url: str) -> MarketList:
 
     return {"event": event_slug, "markets": [market_option(m) for m in found]}
 
+#The parameters of the fcn report is what the user must put in so fastapi automatically creates boxes, etc for the user input
 @app.get("/report")
 def report(
     event: str,
@@ -109,6 +110,7 @@ def report(
     amount: Annotated[float, Query(gt=0, le=MAX_AMOUNT)],
     side: Literal["yes", "no"] = "yes",
 ) -> Report:
+    
     event_data = get_event(event)
 
     try:
