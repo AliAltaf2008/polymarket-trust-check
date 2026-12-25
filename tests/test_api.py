@@ -1,3 +1,4 @@
+from trustcheck import api
 from trustcheck.api import build_page_params
 from trustcheck.api import DEFAULT_END_DATE_MAX, DEFAULT_END_DATE_MIN
 
@@ -85,3 +86,21 @@ def test_old_positional_order_still_works():
     assert params["limit"] == 50
     assert params["volume_num_min"] == 1000
     assert params["volume_num_max"] == 9000
+
+
+def test_price_history_uses_the_new_address_and_keeps_the_old_shape(monkeypatch):
+    asked = {}
+
+    def fake_get(url, params):
+        asked.update(params, url=url)
+        return {"data": [{"timestamp": 100, "price": 0.25, "resolution_seconds": 10800},
+                         {"timestamp": 200, "price": 1, "resolution_seconds": 0}]}   # the payout
+
+    monkeypatch.setattr(api, "_get_json", fake_get)
+    assert api.fetch_price_history("tok", 1.5, 300) == [{"t": 100, "p": 0.25}]
+    assert asked == {"url": api.PRICES_URL, "token_id": "tok", "start": 1, "end": 300}
+
+
+def test_price_history_with_nothing_in_the_window(monkeypatch):
+    monkeypatch.setattr(api, "_get_json", lambda url, params: {"data": None})
+    assert api.fetch_price_history("tok", 1, 300) == []

@@ -57,7 +57,7 @@ def test_frame_has_one_row_per_market_and_the_expected_columns():
     assert rows.loc["a", "yes"] and not rows.loc["b", "yes"]
     assert rows.loc["b", "recurring"] and not rows.loc["a", "recurring"]
     assert rows.loc["a", "bucket"] == 1    # 1% to 5%
-    assert rows.loc["b", "bucket"] == 6    # 50% to 70%
+    assert rows.loc["b", "bucket"] == 7    # 60% to 70% (0.60 is on the edge, so it goes up)
 
 
 # Protects the filter: unresolved markets and markets with no 7-day price can't be counted.
@@ -198,7 +198,7 @@ def test_matches_similar_record_on_made_up_markets():
     assert_parity(conn)
 
 
-# The real 1,479 markets. Skipped where the database file doesn't exist (it isn't in git).
+# The real markets in the record. Skipped where the database file doesn't exist (it isn't in git).
 @pytest.mark.skipif(not REAL_DB.exists(), reason="data/trustcheck.db is not on this machine")
 def test_matches_similar_record_on_the_real_database():
     # mode=ro opens the file read-only, so a test can never change the real data.

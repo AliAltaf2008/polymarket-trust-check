@@ -111,21 +111,21 @@ def test_one_is_the_last_bucket():
 
 
 @pytest.mark.parametrize("price, expected", [
-    (0.02, 1), (0.12, 3), (0.40, 5), (0.60, 6), (0.85, 7),
+    (0.02, 1), (0.12, 3), (0.40, 5), (0.55, 6), (0.65, 7), (0.85, 8),
 ])
 def test_price_inside_a_bucket(price, expected):
     assert bucket_index(price) == expected
 
 
 @pytest.mark.parametrize("price, expected", [
-    (0.05, 2), (0.30, 5), (0.50, 6), (0.70, 7),
+    (0.05, 2), (0.30, 5), (0.50, 6), (0.60, 7), (0.70, 8),
 ])
 def test_price_on_an_edge_goes_to_the_upper_bucket(price, expected):
     assert bucket_index(price) == expected
 
 
 @pytest.mark.parametrize("price, expected", [
-    (0.0499, 1), (0.2999, 4), (0.4999, 5), (0.6999, 6),
+    (0.0499, 1), (0.2999, 4), (0.4999, 5), (0.5999, 6), (0.6999, 7),
 ])
 def test_price_just_below_an_edge_stays_in_the_lower_bucket(price, expected):
     assert bucket_index(price) == expected

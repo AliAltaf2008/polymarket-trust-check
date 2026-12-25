@@ -59,6 +59,24 @@ def nearest_price(history, ref_ts, max_gap=None):
 
     return closest["p"]
 
+PLACEHOLDER_LOW, PLACEHOLDER_HIGH = 0.49, 0.51
+
+def is_placeholder(history, ref_ts):
+    """True if the price at ref_ts looks like a new market's default 50c, not a traded price.
+
+    Two things must both hold:
+      1. the price nearest to ref_ts is 49-51c
+      2. every earlier price in the history is 49-51c too, or there are no earlier prices
+    A market that moved around and landed on 50c is kept.
+    """
+    price = nearest_price(history, ref_ts)
+    if price is None or not (PLACEHOLDER_LOW <= price <= PLACEHOLDER_HIGH):
+        return False
+
+    earlier = [point["p"] for point in history if point["t"] <= ref_ts]
+    # all() of an empty list is True, which covers "no earlier prices".
+    return all(PLACEHOLDER_LOW <= p <= PLACEHOLDER_HIGH for p in earlier)
+
 def reference_time(close_time, days=7):
     close = datetime.fromisoformat(close_time.replace("Z", "+00:00"))
 

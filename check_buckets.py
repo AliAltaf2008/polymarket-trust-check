@@ -8,7 +8,7 @@ from trustcheck.frames import event_interval, load_markets_frame
 from trustcheck.stats import MIN_SAMPLE, bucket_index, similar_record
 
 # One price inside each bucket we want to look at.
-PRICES = [0.002, 0.03, 0.07, 0.15, 0.25, 0.40, 0.60, 0.80]
+PRICES = [0.002, 0.03, 0.07, 0.15, 0.25, 0.40, 0.55, 0.65, 0.80]
 
 
 def pct(x):
