@@ -54,6 +54,29 @@ def test_bad_links_raise(bad):
     with pytest.raises(ValueError):
         parse_polymarket_url(bad)
 
+
+@pytest.mark.parametrize("link", [
+    "https://polymarket.com/sports/nfl/nfl-hou-phi-2026-12-25",
+    "polymarket.com/sports/live",
+    "https://polymarket.com/sports",
+    "https://polymarket.com/esports/cs2/some-match",
+    "https://polymarket.com/combos/sports/nfl/nfl-hou-phi-2026-12-25",
+])
+def test_sports_links_say_sports_are_not_covered(link):
+    with pytest.raises(ValueError, match="doesn't cover sports"):
+        parse_polymarket_url(link)
+
+
+def test_an_event_about_sports_in_its_name_only_is_still_accepted():
+    assert parse_polymarket_url("https://polymarket.com/event/sports-bill") == ("sports-bill", None)
+
+
+def test_a_link_that_is_not_an_event_says_what_to_paste():
+    with pytest.raises(ValueError, match="polymarket.com/event/") as error:
+        parse_polymarket_url("https://polymarket.com/markets/some-event")
+    assert "slug" not in str(error.value)
+
+
 def mk(slug, closed=False, tokens='["1","2"]'):
     return {"slug": slug, "closed": closed, "clobTokenIds": tokens}
 
@@ -123,13 +146,13 @@ def test_a_named_market_with_valid_tokens_is_returned():
 
 def test_a_named_market_with_an_empty_token_list_raises():
     # The link points straight at it, so silently skipping it would be confusing: say why instead.
-    with pytest.raises(ValueError, match="no order book"):
+    with pytest.raises(ValueError, match="Prices aren't available"):
         candidate_markets({"markets": [mk("a", tokens="[]")]}, "a")
 
 
 def test_a_named_market_without_a_token_key_raises():
     market = {"slug": "a", "closed": False}     # no clobTokenIds at all
-    with pytest.raises(ValueError, match="no order book"):
+    with pytest.raises(ValueError, match="Prices aren't available"):
         candidate_markets({"markets": [market]}, "a")
 
 
@@ -204,3 +227,27 @@ def test_the_result_is_sorted_by_volume():
 
 def test_choosable_of_nothing_is_empty():
     assert choosable([]) == []
+
+
+from trustcheck.lookup import token_for_side
+
+
+def test_token_for_side_uses_first_for_yes_and_second_for_no():
+    assert token_for_side({"clobTokenIds": '["a","b"]'}, "yes") == "a"
+    assert token_for_side({"clobTokenIds": '["a","b"]'}, "no") == "b"
+
+
+def test_token_for_side_follows_the_outcome_names():
+    market = {"clobTokenIds": '["a","b"]', "outcomes": '["No","Yes"]'}
+    assert token_for_side(market, "yes") == "b"
+    assert token_for_side(market, "no") == "a"
+
+
+def test_token_for_side_raises_when_the_no_token_is_missing():
+    with pytest.raises(ValueError, match="NO"):
+        token_for_side({"clobTokenIds": '["a"]'}, "no")
+
+
+def test_token_for_side_rejects_other_sides():
+    with pytest.raises(ValueError):
+        token_for_side({"clobTokenIds": '["a","b"]'}, "maybe")

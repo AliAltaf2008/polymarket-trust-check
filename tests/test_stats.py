@@ -111,21 +111,21 @@ def test_one_is_the_last_bucket():
 
 
 @pytest.mark.parametrize("price, expected", [
-    (0.02, 1), (0.12, 3), (0.40, 5), (0.60, 6), (0.85, 7),
+    (0.02, 1), (0.12, 3), (0.40, 5), (0.55, 6), (0.65, 7), (0.85, 8),
 ])
 def test_price_inside_a_bucket(price, expected):
     assert bucket_index(price) == expected
 
 
 @pytest.mark.parametrize("price, expected", [
-    (0.05, 2), (0.30, 5), (0.50, 6), (0.70, 7),
+    (0.05, 2), (0.30, 5), (0.50, 6), (0.60, 7), (0.70, 8),
 ])
 def test_price_on_an_edge_goes_to_the_upper_bucket(price, expected):
     assert bucket_index(price) == expected
 
 
 @pytest.mark.parametrize("price, expected", [
-    (0.0499, 1), (0.2999, 4), (0.4999, 5), (0.6999, 6),
+    (0.0499, 1), (0.2999, 4), (0.4999, 5), (0.5999, 6), (0.6999, 7),
 ])
 def test_price_just_below_an_edge_stays_in_the_lower_bucket(price, expected):
     assert bucket_index(price) == expected
@@ -383,3 +383,26 @@ def test_zero_yes_bucket_gives_a_zero_rate_and_a_real_interval():
     low, high = result["interval"]
     assert low == 0.0
     assert high > 0
+
+
+from trustcheck.stats import flip_record
+
+
+def test_flip_record_turns_yes_into_no():
+    conn = make_conn()
+    save_many(conn, 0.03, yes=9, no=267)
+    original = similar_record(conn, 0.03)
+    flipped = flip_record(original)
+    assert (flipped["hits"], flipped["n"], flipped["side"]) == (267, 276, "no")
+    assert flipped["bucket"] == pytest.approx((0.95, 0.99))
+    assert flipped["rate"] == pytest.approx(267 / 276)
+    # Flipping must agree with working out the interval for NO directly.
+    assert flipped["interval"] == pytest.approx(wilson_interval(267, 276))
+    assert "side" not in original
+
+
+def test_flip_record_handles_an_empty_bucket():
+    flipped = flip_record(similar_record(make_conn(), 0.03))
+    assert flipped["hits"] == 0
+    assert flipped["rate"] is None
+    assert flipped["interval"] is None

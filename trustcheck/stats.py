@@ -2,7 +2,7 @@ import math
 import bisect
 import json
 from trustcheck.ingest import is_recurring
-BUCKET_EDGES = [0.0, 0.01, 0.05, 0.10, 0.20, 0.30, 0.50, 0.70, 1.0]
+BUCKET_EDGES = [0.0, 0.01, 0.05, 0.10, 0.20, 0.30, 0.50, 0.60, 0.70, 1.0]
 NUM_BUCKETS = len(BUCKET_EDGES) - 1
 MIN_SAMPLE = 30
 
@@ -83,3 +83,21 @@ def similar_record(conn, price, exclude_recurring = False):
         "interval": interval,
         "enough": n >= MIN_SAMPLE,
     }
+
+
+def flip_record(record):
+    """Turn a YES record into the matching NO record: 9 of 276 YES becomes 267 of 276 NO."""
+    lo, hi = record["bucket"]
+    flipped = {
+        **record,                        # "yes" stays the true YES count
+        "side": "no",
+        "hits": record["n"] - record["yes"],
+        # The ends swap: YES at 1-5% is NO at 95-99%.
+        "bucket": (1 - hi, 1 - lo),
+    }
+    # An empty bucket has no rate or interval to flip.
+    if record["n"] > 0:
+        ilo, ihi = record["interval"]
+        flipped["rate"] = 1 - record["rate"]
+        flipped["interval"] = (1 - ihi, 1 - ilo)
+    return flipped

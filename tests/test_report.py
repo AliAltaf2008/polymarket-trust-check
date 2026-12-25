@@ -185,3 +185,187 @@ def test_report_includes_volume_and_sample_floor():
 def test_report_volume_is_none_when_missing_or_unreadable(raw):
     market = dict(MARKET) if raw is None else {**MARKET, "volumeNum": raw}
     assert build_report(market, BOOK, make_conn())["volume"] is None
+
+
+# validate_amount is looked up on the module inside each test (not imported at the top),
+# so that until it exists only these tests fail and the rest of the file still runs.
+from trustcheck import report as report_module
+
+
+# Protects the happy path: whole and fractional dollar amounts up to the $1,000,000 cap
+# are accepted and always come back as floats.
+@pytest.mark.parametrize("x", [1, 100, 250.5, 1_000_000])
+def test_validate_amount_accepts_valid_amounts_and_returns_floats(x):
+    result = report_module.validate_amount(x)
+    assert isinstance(result, float)
+    assert result == x
+
+
+# Protects against bad input slipping through: text, None, booleans (which are ints in
+# Python), NaN, infinity, zero, negatives and anything over the $1,000,000 cap.
+@pytest.mark.parametrize("x", ["100", None, True, False, float("nan"), float("inf"),
+                               0, -5, 1_000_001])
+def test_validate_amount_rejects_invalid_amounts(x):
+    with pytest.raises(ValueError):
+        report_module.validate_amount(x)
+
+
+# Protects that a single custom amount replaces the fixed sizes instead of being added to them.
+def test_build_report_with_one_custom_amount_has_exactly_one_cost():
+    report = build_report(MARKET, BOOK, make_conn(), amounts=(250,))
+    assert len(report["costs"]) == 1
+    assert report["costs"][0]["dollars"] == 250
+
+
+# Protects that custom amounts keep the order they were given in (not sorted).
+def test_build_report_keeps_custom_amounts_in_the_order_given():
+    report = build_report(MARKET, BOOK, make_conn(), amounts=(100, 5000))
+    assert [c["dollars"] for c in report["costs"]] == [100, 5000]
+
+
+# Protects that build_report validates every amount, so a bad one can't reach trade_cost.
+def test_build_report_rejects_an_invalid_amount():
+    with pytest.raises(ValueError):
+        build_report(MARKET, BOOK, make_conn(), amounts=(100, -5))
+
+
+# Protects v1 behaviour: leaving out amounts still gives the three fixed sizes.
+def test_build_report_without_amounts_uses_the_fixed_sizes():
+    report = build_report(MARKET, BOOK, make_conn())
+    assert [c["dollars"] for c in report["costs"]] == [100, 500, 1000]
+
+
+# Protects the display of amounts: whole dollars have no decimals, anything else shows cents.
+@pytest.mark.parametrize("amount, expected", [
+    (100.0, "$100"),
+    (5000.0, "$5,000"),
+    (250.5, "$250.50"),
+])
+def test_format_dollars(amount, expected):
+    assert report_module.format_dollars(amount) == expected
+
+
+# Protects the sentence view: validated amounts are floats, and must not show as "$100.0".
+def test_cost_line_shows_whole_dollar_amounts_without_decimals():
+    assert cost_line(cost(dollars=100.0)).startswith("$100:")
+
+
+# ---------- NO side, break-even, end date, rating ----------
+from datetime import datetime, timezone
+
+from trustcheck.report import break_even, days_until_end, market_rating
+
+NOW = datetime(2026, 12, 22, tzinfo=timezone.utc)
+
+
+def book_at(bid, ask, bid_size=100_000.0, ask_size=100_000.0):
+    return {"bids": [(bid, bid_size)], "asks": [(ask, ask_size)],
+            "tick_size": 0.01, "min_order_size": 5.0}
+
+
+def test_no_at_97_cents_uses_the_1_to_5_percent_yes_bucket():
+    conn = make_conn()
+    save_markets(conn, 0.03, yes=2, no=48)
+    save_markets(conn, 0.90, yes=40, no=0)      # the wrong bucket, if 0.97 were looked up directly
+    s = build_report(MARKET, book_at(0.96, 0.98), conn, side="no")["similar_all"]
+    assert (s["hits"], s["n"]) == (48, 50)
+    assert s["bucket"] == pytest.approx((0.95, 0.99))
+
+
+def test_no_at_90_cents_uses_the_10_to_20_percent_bucket_despite_float_rounding():
+    conn = make_conn()
+    save_markets(conn, 0.15, yes=5, no=35)
+    s = build_report(MARKET, book_at(0.89, 0.91), conn, side="no")["similar_all"]
+    assert (s["hits"], s["n"]) == (35, 40)
+
+
+def test_yes_is_the_default_side_and_is_not_flipped():
+    conn = make_conn()
+    save_markets(conn, 0.40, yes=7, no=28)
+    report = build_report(MARKET, BOOK, conn)
+    assert report["side"] == "yes"
+    assert "hits" not in report["similar_all"]
+
+
+def test_build_report_rejects_an_unknown_side():
+    with pytest.raises(ValueError):
+        build_report(MARKET, BOOK, make_conn(), side="maybe")
+
+
+def test_no_side_without_bids_has_no_record():
+    report = build_report(MARKET, {**BOOK, "bids": []}, make_conn(), side="no")
+    assert report["similar_all"] is None
+
+
+def test_similar_line_says_no_for_a_flipped_record():
+    conn = make_conn()
+    save_markets(conn, 0.03, yes=2, no=48)
+    s = build_report(MARKET, book_at(0.96, 0.98), conn, side="no")["similar_all"]
+    line = similar_line("All", s)
+    assert "95%-99%" in line
+    assert "48 of 50 resolved NO" in line
+
+
+def test_break_even_matches_the_live_site_check():
+    # Phil Murphy: $100 bought 47,505 shares after the fee.
+    assert break_even({"spent": 100, "shares_net": 47505}) == pytest.approx(0.002105, abs=1e-6)
+
+
+def test_break_even_is_none_when_nothing_was_bought():
+    assert break_even({"spent": 0, "shares_net": 0}) is None
+
+
+@pytest.mark.parametrize("raw, expected", [
+    ("2026-12-29T00:00:00Z", 7),
+    ("2026-12-21", -1),
+    (None, None),
+    ("NOW()", None),
+])
+def test_days_until_end(raw, expected):
+    assert days_until_end({"endDate": raw}, NOW) == expected
+
+
+@pytest.mark.parametrize("end, far", [
+    ("2027-01-21T00:00:00Z", False),      # exactly 30 days
+    ("2027-01-22T00:00:00Z", True),
+    ("2028-11-07T00:00:00Z", True),
+    (None, False),
+])
+def test_far_from_end(end, far):
+    report = build_report({**MARKET, "endDate": end}, BOOK, make_conn(), now=NOW)
+    assert report["far_from_end"] is far
+
+
+def test_rules_come_through():
+    report = build_report({**MARKET, "description": "Resolves YES if..."}, BOOK, make_conn())
+    assert report["rules"] == "Resolves YES if..."
+
+
+@pytest.mark.parametrize("bid, ask, label", [
+    (0.49, 0.50, "Smooth"),     # 1% cost
+    (0.45, 0.50, "Mixed"),      # 5% cost
+    (0.30, 0.50, "Rough"),      # 20% cost
+])
+def test_rating_follows_the_cost(bid, ask, label):
+    assert market_rating(book_at(bid, ask))["label"] == label
+
+
+def test_a_thin_best_bid_lowers_the_rating_one_step():
+    assert market_rating(book_at(0.49, 0.50, bid_size=10))["label"] == "Mixed"
+
+
+def test_rating_is_rough_when_100_dollars_cannot_be_filled():
+    assert market_rating(book_at(0.49, 0.50, ask_size=10))["label"] == "Rough"
+
+
+@pytest.mark.parametrize("empty", ["bids", "asks"])
+def test_rating_is_rough_with_an_empty_side(empty):
+    rating = market_rating({**book_at(0.49, 0.50), empty: []})
+    assert rating["label"] == "Rough"
+    assert rating["cost_pct"] is None
+
+
+def test_rating_does_not_depend_on_the_amount_entered():
+    small = build_report(MARKET, BOOK, make_conn(), amounts=[5])
+    large = build_report(MARKET, BOOK, make_conn(), amounts=[50_000])
+    assert small["rating"] == large["rating"]

@@ -3,7 +3,7 @@ from urllib.parse import quote
 import httpx
 
 GAMMA_KEYSET_URL = "https://gamma-api.polymarket.com/markets/keyset"
-CLOB_PRICES_URL = "https://clob.polymarket.com/prices-history"
+PRICES_URL = "https://data-api.polymarket.com/v2/prices-history"
 CLOB_BOOK_URL = "https://clob.polymarket.com/book"
 GAMMA_EVENT_URL = "https://gamma-api.polymarket.com/events/slug/"
 
@@ -33,17 +33,21 @@ def _get_json(url, params, retries=3):
             print(f"Request failed ({err}). Retrying in {wait}s...")
             time.sleep(wait)
 
-def fetch_price_history(token_id, start_ts, end_ts, fidelity=60):
-    params = {
-        "market": token_id,
-        "startTs": int(start_ts),
-        "endTs": int(end_ts),
-        "fidelity": fidelity,
-    }
+def fetch_price_history(token_id, start_ts, end_ts):
+    """One token's prices between two times (at most 15 days apart), as a list of {"t", "p"}.
 
-    data = _get_json(CLOB_PRICES_URL, params)
+    Polymarket shut down the old address on the CLOB API on Dec 11, 2026. The new one has no
+    "fidelity": the server picks the finest prices it still has, which is every 3 to 12 hours
+    for older markets.
+    """
+    params = {"token_id": token_id, "start": int(start_ts), "end": int(end_ts)}
+    # "data" can be null when there is nothing in the window.
+    points = _get_json(PRICES_URL, params).get("data") or []
 
-    return data.get("history", [])
+    # A point with resolution_seconds 0 can be the final payout (0 or 1), not a traded price.
+    # Renaming to "t" and "p" means nothing else in the project has to change.
+    return [{"t": p["timestamp"], "p": float(p["price"])}
+            for p in points if p["resolution_seconds"] != 0]
 
 DEFAULT_END_DATE_MIN = "2025-01-01T00:00:00Z"
 DEFAULT_END_DATE_MAX = "2026-11-01T00:00:00Z"

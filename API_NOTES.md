@@ -5,8 +5,8 @@ Read-only use of Polymarket's public, documented APIs. No auth, no wallet.
 | API   | Base URL                            | Used for                         |
 |-------|-------------------------------------|----------------------------------|
 | Gamma | https://gamma-api.polymarket.com    | Market/event discovery           |
-| CLOB  | https://clob.polymarket.com         | Order books, prices-history      |
-| Data  | https://data-api.polymarket.com     | Trades                           |
+| CLOB  | https://clob.polymarket.com         | Order books                      |
+| Data  | https://data-api.polymarket.com     | Trades, v2/prices-history        |
 
 ## Log
 - 2026-11-13: Emailed Polymarket support to confirm read-only research use. Reply: _pending_
