@@ -1,5 +1,6 @@
 import { useState } from "react"
 import MarketList from "./MarketList.jsx"
+import TradeForm from "./TradeForm.jsx"
 
 export default function App() {
   const [link, setLink] = useState("");
@@ -50,7 +51,9 @@ export default function App() {
       {result && (
         <MarketList markets={result.markets} selected={selected} onSelect={setSelected} />
       )}
-      {selected && <p>You picked: {selected.question}</p>}
+      {selected && (
+        <TradeForm key={selected.slug} event={result.event} market={selected} />
+      )}
 
       <p>Informational only, not advice</p>
     </main>
