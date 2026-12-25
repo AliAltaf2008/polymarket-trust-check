@@ -14,7 +14,7 @@ export default function MarketList({ title, markets, onSelect }) {
     <div className="slide-in">
       <h2>Which market?</h2>
       <p className="muted">
-        {title || "This event"} has {markets.length} markets. The highest YES prices are first.
+        {title || "This event"} has {markets.length} markets. The highest YES prices are first
       </p>
 
       <label htmlFor="search">Search by name</label>

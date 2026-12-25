@@ -3,10 +3,13 @@ import json
 
 VALID_HOSTS = {"polymarket.com", "www.polymarket.com"}
 
+# Shown on the website, so it is written for visitors.
+SPORTS_MESSAGE = "PolyChecker doesn't cover sports markets. Try a link to a different kind of market"
+
 def parse_polymarket_url(text):
     text = text.strip()
     if not text:
-        raise ValueError("empty link")
+        raise ValueError("Paste a Polymarket link first")
 
     if "://" not in text:
         text = "http://" + text
@@ -14,11 +17,15 @@ def parse_polymarket_url(text):
     parsed = urlparse(text)
 
     if parsed.hostname not in VALID_HOSTS:
-        raise ValueError(f"not a polymarket link: {text}")
+        raise ValueError("That isn't a Polymarket link. Copy one from polymarket.com and try again")
 
     parts = [p for p in parsed.path.split("/") if p]
+    # Sports pages have their own addresses, like /sports/nfl/... or /combos/sports/...
+    if parts[:1] in (["sports"], ["esports"]) or parts[:2] in (["combos", "sports"], ["combos", "esports"]):
+        raise ValueError(SPORTS_MESSAGE)
     if len(parts) < 2 or parts[0] != "event":
-        raise ValueError("expected a link like polymarket.com/event/<slug>")
+        raise ValueError("That link doesn't go to a Polymarket event. "
+                         "Open the event on Polymarket and copy its link. It should start with polymarket.com/event/")
 
     event_slug = parts[1]
     market_slug = parts[2] if len(parts) > 2 else None
@@ -43,11 +50,11 @@ def candidate_markets(event, market_slug = None):
     if market_slug is not None:
         matches = [m for m in markets if m.get("slug") == market_slug]
         if not matches:
-            raise ValueError(f"no market with slug {market_slug!r} in this event")
+            raise ValueError("That market isn't part of this event. Check the link and try again")
         # The link named this market, so fail with a clear message rather than returning
         # something that crashes later when the app tries to read its order book.
         if not _has_tokens(matches[0]):
-            raise ValueError("that market has no order book to read")
+            raise ValueError("Prices aren't available for that market right now so there's no cost to check")
         return matches
 
     return [m for m in markets if not m.get("closed") and _has_tokens(m)]
@@ -82,5 +89,5 @@ def token_for_side(market, side):
     position = outcomes.index(name) if name in outcomes else ("yes", "no").index(side)
 
     if position >= len(tokens):
-        raise ValueError(f"this market has no {side.upper()} order book")
+        raise ValueError(f"Prices aren't available for {side.upper()} in this market so that side can't be checked")
     return tokens[position]

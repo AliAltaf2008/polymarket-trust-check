@@ -7,7 +7,8 @@ from fastapi import FastAPI, HTTPException, Query
 
 from trustcheck.api import fetch_event_by_slug, fetch_order_book
 from trustcheck.db import get_connection
-from trustcheck.lookup import candidate_markets, choosable, parse_polymarket_url, token_for_side
+from trustcheck.ingest import is_sports
+from trustcheck.lookup import SPORTS_MESSAGE, candidate_markets, choosable, parse_polymarket_url, token_for_side
 from trustcheck.models import MarketList, Report
 from trustcheck.orderbook import parse_book
 from trustcheck.report import MAX_AMOUNT, break_even, build_report
@@ -22,18 +23,18 @@ book_cache = {}       # key: token
 event_cache = {}      # key: event slug
 
 
-def ask_polymarket(fetch, arg):
-    """Run one Polymarket request and turn its errors into clear status codes."""
+def ask_polymarket(fetch, arg, not_found):
+    """Run one Polymarket request and turn its errors into clear messages. not_found is the one for a 404."""
     try:
         return fetch(arg)
     except httpx.HTTPStatusError as e:
         # Polymarket answered, but with an error code.
         if e.response.status_code == 404:
-            raise HTTPException(status_code=404, detail="Polymarket has nothing at that link")
-        raise HTTPException(status_code=502, detail="Polymarket returned an error")
+            raise HTTPException(status_code=404, detail=not_found)
+        raise HTTPException(status_code=502, detail="Polymarket is having trouble right now. Try again in a minute")
     except httpx.RequestError:
         # Polymarket never answered: no connection, or it took too long.
-        raise HTTPException(status_code=502, detail="Couldn't reach Polymarket")
+        raise HTTPException(status_code=502, detail="Polymarket isn't responding right now. Try again in a minute")
 
 
 def cached(cache, seconds, key, fetch):
@@ -57,15 +58,24 @@ def cached(cache, seconds, key, fetch):
 
 
 def get_event(slug):
-    """An event and its markets, reusing one fetched in the last minute."""
-    return cached(event_cache, EVENT_CACHE_SECONDS, slug,
-                  lambda: ask_polymarket(fetch_event_by_slug, slug))
+    """An event and its markets, reusing one fetched in the last minute. Sports events are refused."""
+    event = cached(event_cache, EVENT_CACHE_SECONDS, slug,
+                   lambda: ask_polymarket(fetch_event_by_slug, slug,
+                                          "That event isn't on Polymarket. Check the link and try again"))
+
+    # Some sports events have a normal /event/ link, so the link alone can't rule them out.
+    # The database has no sports markets, so there is nothing fair to compare one with.
+    labels = [tag["label"] for tag in event.get("tags") or [] if tag.get("label")]
+    if is_sports(labels):
+        raise HTTPException(status_code=400, detail=SPORTS_MESSAGE)
+    return event
 
 
 def get_book(token):
     """The order book for a token, reusing one fetched in the last few seconds."""
     return cached(book_cache, BOOK_CACHE_SECONDS, token,
-                  lambda: parse_book(ask_polymarket(fetch_order_book, token)))
+                  lambda: parse_book(ask_polymarket(fetch_order_book, token,
+                                                    "Prices aren't available for that market right now so there's no cost to check")))
 
 
 def yes_price(m):

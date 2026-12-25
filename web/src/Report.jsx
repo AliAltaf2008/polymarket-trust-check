@@ -2,11 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import { cents, chance, money, percent, wholeMoney } from "./format.js";
 import { scrollTo } from "./scroll.js";
 
+const DIFFICULTY = { Smooth: "Easy", Mixed: "Medium", Rough: "Hard" };
+
 const FLAG_TEXT = {
-  no_bids: "Nobody is bidding on this side right now, so there is no midpoint and the trade cost can't be measured.",
-  no_asks: "Nobody is selling shares on this side right now, so there is nothing to buy.",
-  wide_spread: "The gap between the best buy price and the best sell price is wide, so the midpoint may not be a price you could actually get.",
-  thin_best_bid: "The best bid is under $100 of buying interest, so the midpoint may be misleading.",
+  no_bids: "Nobody is offering to buy this side right now so there is no market price and the cost can't be measured",
+  no_asks: "Nobody is selling shares on this side right now so there is nothing to buy",
+  wide_spread: "Buyers and sellers are far apart on price so the market price may not be one you could actually get",
+  thin_best_bid: "The best offer to buy is for less than $100 so the market price may be misleading",
 };
 
 function countHits(record) {
@@ -15,26 +17,26 @@ function countHits(record) {
 
 function recordHeadline(record, side) {
   if (record === null) {
-    return "Similar markets can't be compared without a midpoint";
+    return "Past markets can't be compared without a market price";
   }
   if (!record.enough) {
-    return `Not enough similar markets to compare (only ${record.n})`;
+    return `Not enough past markets at a similar price to compare (only ${record.n})`;
   }
   const hits = countHits(record);
   if (hits === 0) {
-    return `None of ${record.n} similar markets resolved ${side}`;
+    return `None of ${record.n} past markets at a similar price ended in ${side}`;
   }
   if (hits === record.n) {
-    return `All ${record.n} similar markets resolved ${side}`;
+    return `All ${record.n} past markets at a similar price ended in ${side}`;
   }
   const inTen = Math.round(record.rate * 10);
   if (inTen === 0) {
-    return `Fewer than 1 in 10 similar markets resolved ${side}`;
+    return `Fewer than 1 in 10 past markets at a similar price ended in ${side}`;
   }
   if (inTen === 10) {
-    return `More than 9 in 10 similar markets resolved ${side}`;
+    return `More than 9 in 10 past markets at a similar price ended in ${side}`;
   }
-  return `About ${inTen} in 10 similar markets resolved ${side}`;
+  return `About ${inTen} in 10 past markets at a similar price ended in ${side}`;
 }
 
 function receiptLines(cost) {
@@ -68,7 +70,9 @@ function Line({ label, children, strong = false }) {
 
 export default function Report({ report, updating }) {
   const [open, setOpen] = useState(false);
+  const [closing, setClosing] = useState(false);
   const details = useRef(null);
+  const folding = useRef(null);
 
   useEffect(() => {
     if (open) {
@@ -76,7 +80,41 @@ export default function Report({ report, updating }) {
     }
   }, [open]);
 
+  function toggleDetails() {
+    if (!open) {
+      setOpen(true);
+      return;
+    }
+
+    if (closing) {
+      folding.current.cancel();
+      setClosing(false);
+      return;
+    }
+
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setOpen(false);
+      return;
+    }
+
+    const card = details.current;
+    const gap = getComputedStyle(card.parentElement).rowGap;
+    setClosing(true);
+    folding.current = card.animate(
+      [
+        { height: `${card.offsetHeight}px`, marginTop: "0px", opacity: 1 },
+        { height: "0px", marginTop: `-${gap}`, opacity: 0 },
+      ],
+      { duration: 400, easing: "cubic-bezier(0.4, 0, 0.2, 1)", fill: "forwards" }
+    );
+    folding.current.onfinish = () => {
+      setOpen(false);
+      setClosing(false);
+    };
+  }
+
   const cost = report.costs[0];
+  const difficulty = DIFFICULTY[report.rating.label] ?? report.rating.label;
   const side = report.side.toUpperCase();
   const record = report.similar_all;
   const hasRecord = record !== null && record.enough;
@@ -92,7 +130,7 @@ export default function Report({ report, updating }) {
         <div className="paper">
           <div className="receipt-top">
             <h3>{canBuy ? `Where your ${wholeMoney(cost.spent)} goes` : "Nothing to buy right now"}</h3>
-            <span className="rating">Trading conditions: {report.rating.label}</span>
+            <span className="rating">Trading difficulty: {difficulty}</span>
           </div>
 
           {canBuy && (
@@ -100,28 +138,41 @@ export default function Report({ report, updating }) {
               <dl>
                 {measurable && (
                   <>
-                    <Line label={`Goes into your ${side} shares`}>
+                    <Line label={`What your ${side} shares are worth`}>
                       {money(lines.shares)}
                     </Line>
-                    <Line label="Paying above the midpoint">{money(lines.aboveMidpoint)}</Line>
+                    <Line label="Extra charged by sellers">{money(lines.aboveMidpoint)}</Line>
+                    <p className="hint">
+                      Sellers charge {cents(cost.avg_price)} per share and the market price is{" "}
+                      {cents(report.mid)}
+                    </p>
                   </>
                 )}
                 <Line label="Polymarket's fee">{money(lines.fee)}</Line>
               </dl>
               <hr />
               <div className="total">
-                <span>Trading costs</span>
+                <span>Cost of making this trade</span>
                 {measurable ? <strong>{money(lines.total)}</strong> : <span>Can't be measured</span>}
               </div>
+              {measurable && (
+                <p className="hint">The extra charged by sellers plus Polymarket's fee</p>
+              )}
             </>
           )}
           <hr />
 
           <dl>
             {canBuy && (
-              <Line label={`To cover your costs, ${side} needs`} strong>
-                {cost.break_even < 1 ? `about ${chance(cost.break_even)}` : "more than 100%"}
-              </Line>
+              <>
+                <Line label={`How likely ${side} must be for you to break even`} strong>
+                  {cost.break_even < 1 ? chance(cost.break_even) : "More than 100%"}
+                </Line>
+                <p className="hint">
+                  You pay {cents(cost.break_even)} per share including the fee. Each share pays $1 if{" "}
+                  {side} wins and $0 if it loses
+                </p>
+              </>
             )}
             <Line label="Market ends" strong>{endDate(report)}</Line>
           </dl>
@@ -136,17 +187,17 @@ export default function Report({ report, updating }) {
                 ))}
               </div>
               <p>
-                {countHits(record)} of {record.n}. The record uses prices from 7 days before close.
-                {report.far_from_end && " This market ends much later, so the comparison may not fit."}
+                {countHits(record)} of {record.n} past markets. Their prices are from 7 days before they closed
+                {report.far_from_end && ". This market ends much later so the comparison may not fit"}
                 {lessTrading &&
-                  " This market has less trading than any market in the record, so the comparison may not fit it well."}
+                  ". This market has less trading than any of those markets so the comparison may not fit it well"}
               </p>
             </>
           )}
 
           {cost.unfilled > 0 && canBuy && (
             <p className="warning">
-              Only {money(cost.spent)} of your {wholeMoney(cost.dollars)} can be filled right now.
+              Only {money(cost.spent)} of your {wholeMoney(cost.dollars)} can be spent right now because not enough shares are for sale
             </p>
           )}
           {report.flags.map((flag) => (
@@ -156,47 +207,50 @@ export default function Report({ report, updating }) {
           <button
             type="button"
             className="primary details-button"
-            aria-expanded={open}
-            onClick={() => setOpen(!open)}
+            aria-expanded={open && !closing}
+            onClick={toggleDetails}
           >
-            {open ? "Hide details" : "More details"}
+            {open && !closing ? "Hide details" : "More details"}
           </button>
         </div>
         <div className="torn-edge" aria-hidden="true" />
       </article>
 
       {open && (
-        <div className="details" ref={details}>
+        <div className={closing ? "details closing" : "details"} ref={details}>
           <div className="details-card slide-in">
             <section>
-              <h3>Prices behind the receipt</h3>
+              <h3>The prices behind this receipt</h3>
               <dl>
                 {report.mid !== null && (
                   <>
-                    <Line label="Midpoint" strong>{cents(report.mid)}</Line>
-                    <Line label="Spread" strong>{cents(report.spread)}</Line>
+                    <Line label="Market price (halfway between buyers and sellers)" strong>
+                      {cents(report.mid)}
+                    </Line>
+                    <Line label="Price gap between buyers and sellers" strong>{cents(report.spread)}</Line>
                   </>
                 )}
                 {canBuy ? (
                   <>
-                    <Line label="Average price before the fee" strong>{cents(cost.avg_price)}</Line>
-                    <Line label="Average price including the fee" strong>{cents(cost.break_even)}</Line>
-                    <Line label="Shares you would receive" strong>
+                    <Line label="What you pay per share before the fee" strong>{cents(cost.avg_price)}</Line>
+                    <Line label="What you pay per share with the fee" strong>{cents(cost.break_even)}</Line>
+                    <Line label="Shares you get" strong>
                       {cost.shares_net.toLocaleString("en-US", { maximumFractionDigits: 2 })}
                     </Line>
                   </>
                 ) : (
-                  <p>There are no shares for sale, so there are no prices to show.</p>
+                  <p>There are no shares for sale so there are no prices to show</p>
                 )}
               </dl>
             </section>
 
             {hasRecord && (
               <section>
-                <h3>How sure is the record?</h3>
+                <h3>How reliable is the comparison?</h3>
                 <p>
-                  {percent(record.rate)} of similar markets resolved {side}. The 95% range is{" "}
-                  {percent(record.interval[0])} to {percent(record.interval[1])}.
+                  {percent(record.rate)} of past markets at a similar price ended in {side}. Because this is
+                  only {record.n} markets the true rate could be anywhere from about{" "}
+                  {percent(record.interval[0])} to {percent(record.interval[1])}
                 </p>
                 <div className="scale" aria-hidden="true">
                   <div
@@ -214,23 +268,22 @@ export default function Report({ report, updating }) {
                 </div>
                 <p>
                   {report.similar_no_recurring?.enough &&
-                    `Without recurring markets it is ${countHits(report.similar_no_recurring)} of ${report.similar_no_recurring.n}, or ${percent(report.similar_no_recurring.rate)}. `}
-                  The record covers resolved non-sports markets from 2023 to 2026. Past markets do not
-                  predict this one.
+                    `Leaving out markets that repeat every week or month it is ${countHits(report.similar_no_recurring)} of ${report.similar_no_recurring.n} or ${percent(report.similar_no_recurring.rate)}. `}
+                  These are finished non-sports markets from 2023 to 2026. They do not predict this one
                 </p>
               </section>
             )}
 
             <section>
-              <h3>Resolution rules</h3>
-              <p className="rules">{report.rules || "No rules were listed."}</p>
+              <h3>How this market is decided</h3>
+              <p className="rules">{report.rules || "No rules were listed"}</p>
             </section>
 
             <section>
-              <h3>Why are trading conditions "{report.rating.label}"?</h3>
+              <h3>Why is the trading difficulty "{difficulty}"?</h3>
               <p>
-                Because {report.rating.reasons.join(", and ")}. This rates how easy and cheap {side} is
-                to trade, not who will win. It is a rough guide and may be inaccurate.
+                Because {report.rating.reasons.join(" and ")}. This rates how easy and cheap {side} is
+                to trade and not who will win. It is a rough guide and may be inaccurate
               </p>
             </section>
           </div>

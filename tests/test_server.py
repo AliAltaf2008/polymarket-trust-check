@@ -119,6 +119,23 @@ def test_markets_rejects_a_link_from_another_site(client):
     assert "polymarket" in response.json()["detail"]
 
 
+SPORTS_EVENT = {**EVENT, "tags": [{"label": "NFL"}, {"label": "Sports"}]}
+
+
+def test_sports_events_are_refused_even_with_a_normal_link(client, server, monkeypatch):
+    monkeypatch.setattr(server, "fetch_event_by_slug", lambda slug: SPORTS_EVENT)
+    # The second request uses the saved event, and must be refused too.
+    for response in (client.get("/markets", params={"url": LINK}), get_report(client)):
+        assert response.status_code == 400
+        assert "doesn't cover sports" in response.json()["detail"]
+
+
+@pytest.mark.parametrize("tags", [None, [], [{"label": "Politics"}], [{"label": None}, {}]])
+def test_other_events_are_not_mistaken_for_sports(client, server, monkeypatch, tags):
+    monkeypatch.setattr(server, "fetch_event_by_slug", lambda slug: {**EVENT, "tags": tags})
+    assert client.get("/markets", params={"url": LINK}).status_code == 200
+
+
 def test_markets_needs_a_url(client):
     assert client.get("/markets").status_code == 422
 

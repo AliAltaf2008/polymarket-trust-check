@@ -39,14 +39,14 @@ export default function TradeForm({ event, market, onChangeMarket }) {
           setReport(data);
         } else {
           setReport(null);
-          setError(typeof data.detail === "string" ? data.detail : "Something you entered isn't valid.");
+          setError(typeof data.detail === "string" ? data.detail : "Something you entered isn't valid");
         }
       } catch {
         if (controller.signal.aborted) {
           return;
         }
         setReport(null);
-        setError("Could not reach the PolyChecker server");
+        setError("PolyChecker isn't responding right now. Try again in a minute");
       }
       if (!controller.signal.aborted) {
         setLoading(false);
@@ -111,11 +111,11 @@ export default function TradeForm({ event, market, onChangeMarket }) {
         </div>
 
         {!validAmount && (
-          <p className="error" role="alert">Enter an amount from $1 to $1,000,000.</p>
+          <p className="error" role="alert">Enter an amount from $1 to $1,000,000</p>
         )}
         {validAmount && error && <p className="error" role="alert">{error}</p>}
         {validAmount && loading && !report && (
-          <p className="muted" role="status">Reading the live order book...</p>
+          <p className="muted" role="status">Getting live prices</p>
         )}
       </div>
 

@@ -119,6 +119,19 @@ input:focus-visible {
   color: #ffffff;
 }
 
+.again-button {
+  min-height: 48px;
+  padding: 0 28px;
+}
+
+.hint {
+  font-size: 0.875rem;
+}
+
+.paper dl .hint {
+  margin-top: -8px;
+}
+
 .text-button {
   min-height: 44px;
   padding: 0;
@@ -142,6 +155,21 @@ input:focus-visible {
   align-items: center;
   justify-content: center;
   gap: 40px;
+}
+
+.logo {
+  display: block;
+  width: auto;
+  height: clamp(56px, 9vw, 104px);
+  margin: 0 auto clamp(16px, 2vw, 28px);
+}
+
+.logo-shape {
+  stroke: var(--text);
+}
+
+.logo-check {
+  stroke: var(--accent);
 }
 
 h1 {
@@ -512,7 +540,12 @@ dl {
 }
 
 .details {
+  flex: none;
   scroll-margin-top: 24px;
+}
+
+.details.closing {
+  overflow: hidden;
 }
 
 .details-card {

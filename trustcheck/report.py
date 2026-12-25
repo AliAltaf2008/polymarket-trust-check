@@ -79,7 +79,7 @@ def market_rating(book, fee_schedule=None):
     if c["shares"] == 0:
         return {"label": "Rough", "cost_pct": None, "reasons": ["nobody is selling"]}
     if c["total_pct"] is None:
-        return {"label": "Rough", "cost_pct": None, "reasons": ["nobody is bidding, so the cost can't be measured"]}
+        return {"label": "Rough", "cost_pct": None, "reasons": ["nobody is offering to buy so the cost can't be measured"]}
 
     pct = c["total_pct"]
     reasons = [f"buying ${RATING_AMOUNT} costs about {pct:.1%}"]
@@ -94,7 +94,7 @@ def market_rating(book, fee_schedule=None):
     # A wide spread already shows up in the cost, so only the thin bid lowers the rating separately.
     if "thin_best_bid" in book_flags(book):
         level = min(level + 1, 2)
-        reasons.append("the best bid is small")
+        reasons.append("the best offer to buy is small")
     if c["unfilled"] > 0:
         level = 2
         reasons.append(f"there isn't ${RATING_AMOUNT} for sale")
