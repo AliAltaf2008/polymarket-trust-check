@@ -3,6 +3,7 @@ import json
 import pytest
 
 from trustcheck.ingest import (
+    created_after_price_date,
     is_sports,
     nearest_price,
     reference_time,
@@ -332,3 +333,21 @@ def test_the_whole_label_must_match_not_part_of_it():
 @pytest.mark.parametrize("tags", [[], None])
 def test_missing_or_empty_tags_are_not_recurring(tags):
     assert is_recurring(tags) is False
+
+
+@pytest.mark.parametrize("created, too_late", [
+    ("2025-06-01T00:00:00Z", False),
+    ("2025-06-23T18:00:00Z", False),              # exactly 6 hours after the price date still counts
+    ("2025-06-23T18:00:01Z", True),
+    ("2025-06-29T08:15:30.123456Z", True),
+    (None, False),                                # unknown: still worth asking for a price
+    ("not a date", False),
+])
+def test_market_created_too_late_for_a_price(created, too_late):
+    # The price date is 7 days before the end: June 23, 12:00.
+    assert created_after_price_date("2025-06-30T12:00:00Z", created) is too_late
+
+
+def test_market_created_too_late_is_skipped():
+    record = clean_record()
+    assert skip_reason({**record, "created_at": record["anchor_time"]}) == "created_late"

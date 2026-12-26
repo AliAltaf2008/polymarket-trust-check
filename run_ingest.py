@@ -12,10 +12,11 @@ from trustcheck.api import (
     fetch_resolved_page,
 )
 from trustcheck.db import get_connection, init_db, upsert_record
-from trustcheck.ingest import build_record, is_placeholder, nearest_price, reference_time, skip_reason
+from trustcheck.ingest import (
+    MAX_REFERENCE_GAP, build_record, is_placeholder, nearest_price, reference_time, skip_reason,
+)
 
 DAY = 86400
-MAX_REFERENCE_GAP = 6 * 3600
 
 def ingest_page(raw_markets, verbose=True):
     kept = []

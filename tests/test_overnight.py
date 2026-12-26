@@ -108,3 +108,44 @@ def test_event_cap_counts_markets_already_saved(world):
         raw["events"] = [{"id": "e50"}]          # market 50 is already saved for this event
     overnight.main()
     assert len(saved_ids(world["out"]) & set(range(100, 110))) == 2
+
+
+def test_event_cap_holds_when_one_events_markets_are_asked_together(world):
+    for raw in world["markets"][100:110]:
+        raw["events"] = [{"id": "big"}]
+    overnight.main()
+    # The first three, as if they had been asked one at a time.
+    assert saved_ids(world["out"]) & set(range(100, 110)) == {100, 101, 102}
+
+
+def test_a_market_created_too_late_is_never_asked_for(world):
+    world["markets"][150].update({
+        "conditionId": "c", "outcomes": '["Yes", "No"]', "outcomePrices": '["0", "1"]',
+        "clobTokenIds": '["1", "2"]', "closed": True, "umaEndDate": "2025-06-02T00:00:00Z",
+        "endDate": "2025-06-02T00:00:00Z", "createdAt": "2025-06-01T00:00:00Z"})
+    overnight.main()
+    assert "150" not in world["asked"]
+    assert saved_ids(world["out"]) == set(range(100, 300)) - {150}
+
+
+def test_stops_when_every_price_group_has_enough(world, monkeypatch, capsys):
+    monkeypatch.setattr(overnight, "NUM_BUCKETS", 6)             # the made-up markets are all at 30c
+    monkeypatch.setattr(overnight, "ENOUGH_PER_GROUP", 0)
+    overnight.main()
+    assert saved_ids(world["out"]) == set()
+    assert "every price group has enough markets" in capsys.readouterr().out
+
+
+def test_still_short_counts_each_market_once(world):
+    overnight.main()
+    conn = sqlite3.connect(world["out"])
+    # 200 new markets and 2 already saved, all at 30c.
+    group = overnight.bucket_index(0.3)
+    assert overnight.still_short(overnight.KNOWN_DBS[0], conn)[group] == overnight.ENOUGH_PER_GROUP - 202
+
+
+def test_a_dead_price_service_stops_the_turn(world, monkeypatch):
+    monkeypatch.setattr(overnight, "ingest_page", lambda raws, verbose: ([], {"history_error": 1}))
+    conn = sqlite3.connect(world["out"])
+    with overnight.ThreadPoolExecutor(4) as pool, pytest.raises(overnight.PriceHistoryDown):
+        overnight.take_turn(conn, CELL, 6_000, {}, overnight.Counter(), pool)

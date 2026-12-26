@@ -7,6 +7,10 @@ PRICES_URL = "https://data-api.polymarket.com/v2/prices-history"
 CLOB_BOOK_URL = "https://clob.polymarket.com/book"
 GAMMA_EVENT_URL = "https://gamma-api.polymarket.com/events/slug/"
 
+# One shared client keeps its connections open, so each request skips setting up a new secure
+# connection. It is safe to use from several threads at once.
+client = httpx.Client(timeout=30)
+
 
 def fetch_order_book(token_id):
     """Return the raw order book dict for one token (the YES token's id)."""
@@ -15,7 +19,7 @@ def fetch_order_book(token_id):
 def _get_json(url, params, retries=3):
     for attempt in range(retries):
         try:
-            response = httpx.get(url, params = params, timeout = 30)
+            response = client.get(url, params=params)
             response.raise_for_status()
             return response.json()
         except httpx.HTTPStatusError as err:

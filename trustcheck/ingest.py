@@ -121,6 +121,7 @@ def build_record(raw):
         "yes_token_id": yes_token_id,
         # The date prices are counted back from: the scheduled end, never the actual close.
         "anchor_time": raw.get("endDate"),
+        "created_at": raw.get("createdAt"),
     }
 
 def skip_reason(record):
@@ -138,8 +139,25 @@ def skip_reason(record):
         return "no_end_date"
     if closed_before(record["anchor_time"], record["close_time"]):
         return "closed_early"
+    if created_after_price_date(record["anchor_time"], record.get("created_at")):
+        return "created_late"
 
     return None
+
+# A price counts only if it is within this many seconds of the date we want.
+MAX_REFERENCE_GAP = 6 * 3600
+
+def created_after_price_date(end_date, created_at, days=7):
+    """True if the market was created too late to have a usable price `days` days before its end.
+
+    Checking this first saves a price request that could only come back empty.
+    An unknown or unreadable creation date returns False, so the market is still tried.
+    """
+    try:
+        created = datetime.fromisoformat(created_at.replace("Z", "+00:00")[:19] + "+00:00")
+    except (AttributeError, ValueError):
+        return False
+    return created.timestamp() > reference_time(end_date, days) + MAX_REFERENCE_GAP
 
 def closed_before(end_date, close_time, days=7):
     """True if the market had already closed `days` days before its scheduled end.
