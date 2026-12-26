@@ -119,7 +119,8 @@ def build_record(raw):
         "is_sports": is_sports(labels),
         "was_disputed": was_disputed(statuses),
         "yes_token_id": yes_token_id,
-        "anchor_time": anchor_time(raw.get("endDate"), raw.get("umaEndDate")),
+        # The date prices are counted back from: the scheduled end, never the actual close.
+        "anchor_time": raw.get("endDate"),
     }
 
 def skip_reason(record):
@@ -133,18 +134,19 @@ def skip_reason(record):
         return "no_close_time"
     if record["yes_token_id"] is None:
         return "no_token_id"
+    if not record["anchor_time"]:
+        return "no_end_date"
+    if closed_before(record["anchor_time"], record["close_time"]):
+        return "closed_early"
 
     return None
 
-def anchor_time(end_date, close_time):
-    #NOTE:endDate is the scheduled end for the market and closedTime/umeEndDate is the actual end time of the market and disputing the market
-    # or closing the market early causes the closeTime to differ from endDate
-    if not end_date:
-        return close_time or None
-    if not close_time:
-        return end_date
+def closed_before(end_date, close_time, days=7):
+    """True if the market had already closed `days` days before its scheduled end.
 
-    end = datetime.fromisoformat(end_date.replace("Z", "+00:00"))
+    Prices are always taken a fixed time before the SCHEDULED end, because that is the only date
+    anyone knew in advance. "Will X happen by June 30?" closes early only if X happens, so counting
+    back from the actual close would let the result choose the price (look-ahead bias).
+    """
     close = datetime.fromisoformat(close_time.replace("Z", "+00:00"))
-
-    return end_date if end <= close else close_time
+    return close.timestamp() <= reference_time(end_date, days)

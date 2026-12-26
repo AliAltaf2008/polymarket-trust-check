@@ -1,13 +1,17 @@
 from trustcheck.orderbook import book_flags, fee_schedule_for, trade_cost
-from trustcheck.stats import flip_record, similar_record
+from trustcheck.stats import PRICE_COLUMNS, flip_record, similar_record
 from datetime import datetime, timezone
 import math
 
 TRADE_SIZES = (100, 500, 1000)
 MAX_AMOUNT= 1_000_000
 
-# The record uses prices from 7 days before close. A market ending much later than that is a weaker match.
-FAR_FROM_END_DAYS = 30
+# The record has prices from 7, 30 and 90 days before the scheduled end. The one used is the closest
+# match to the time left. The cutoffs sit between them as ratios: sqrt(7 x 30) and sqrt(30 x 90).
+USE_7_DAYS_UP_TO = 14
+USE_30_DAYS_UP_TO = 52
+# Much further out than 90 days, even the 90-day record is a weak match.
+FAR_FROM_END_DAYS = 180
 
 # Market rating. The cutoffs are our own choice, not Polymarket's.
 RATING_AMOUNT = 100          # always the same amount, so the rating describes the market, not the user's trade
@@ -15,13 +19,13 @@ SMOOTH_MAX_COST = 0.03
 MIXED_MAX_COST = 0.10
 RATING_LEVELS = ("Smooth", "Mixed", "Rough")
 
-def sample_volume_floor(conn):
+def sample_volume_floor(conn, days=7):
     """Smallest volume among the markets the similar-market record uses, or None if there are none."""
     # Same filter as similar_record, so the floor describes exactly the markets being compared.
     # Read from the database rather than hard-coded, so it stays right after another ingest.
     # MIN() skips NULLs and gives NULL (None in Python) when no rows match.
     row = conn.execute(
-        "SELECT MIN(volume) FROM markets WHERE winner IS NOT NULL AND ref_price IS NOT NULL"
+        f"SELECT MIN(volume) FROM markets WHERE winner IS NOT NULL AND {PRICE_COLUMNS[days]} IS NOT NULL"
     ).fetchone()
     return row[0]
 
@@ -64,6 +68,12 @@ def days_until_end(market, now=None):
         end = end.replace(tzinfo=timezone.utc)
     now = now or datetime.now(timezone.utc)
     return (end - now).total_seconds() / 86400
+
+def pick_record_days(days_left):
+    """Which record fits a market with this many days left: 7, 30 or 90."""
+    if days_left is None or days_left <= USE_7_DAYS_UP_TO:
+        return 7
+    return 30 if days_left <= USE_30_DAYS_UP_TO else 90
 
 def break_even(c):
     """How likely the outcome must be for this buy to cover its costs, as a fraction (0.25 = 25%).
@@ -113,21 +123,21 @@ def build_report(market, book, conn, amounts= TRADE_SIZES, side="yes", now=None)
 
     mid = costs[0]["mid"]
     spread = costs[0]["spread"]
+    days_left = days_until_end(market, now)
+    record_days = pick_record_days(days_left)
 
     if mid is not None:
         # The record is stored by YES price, so NO at 97 cents is looked up as YES at 3 cents.
         # round() matters: 1 - 0.9 is 0.09999999999999998, which would land in the bucket below.
         yes_price = mid if side == "yes" else round(1 - mid, 6)
-        similar_all = similar_record(conn, yes_price)
-        similar_no_recurring = similar_record(conn, yes_price, exclude_recurring=True)
+        similar_all = similar_record(conn, yes_price, days=record_days)
+        similar_no_recurring = similar_record(conn, yes_price, exclude_recurring=True, days=record_days)
         if side == "no":
             similar_all = flip_record(similar_all)
             similar_no_recurring = flip_record(similar_no_recurring)
     else:
         similar_all = None
         similar_no_recurring = None
-
-    days_left = days_until_end(market, now)
 
     return {
         "side": side,
@@ -145,9 +155,10 @@ def build_report(market, book, conn, amounts= TRADE_SIZES, side="yes", now=None)
         "costs": costs,
         "similar_all": similar_all,
         "similar_no_recurring": similar_no_recurring,
+        "record_days": record_days,
         "flags": book_flags(book),
         "volume": _market_volume(market),
-        "sample_floor": sample_volume_floor(conn),
+        "sample_floor": sample_volume_floor(conn, record_days),
     }
 
 def format_dollars(amount):

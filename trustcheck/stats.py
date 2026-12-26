@@ -6,6 +6,9 @@ BUCKET_EDGES = [0.0, 0.01, 0.05, 0.10, 0.20, 0.30, 0.50, 0.60, 0.70, 1.0]
 NUM_BUCKETS = len(BUCKET_EDGES) - 1
 MIN_SAMPLE = 30
 
+# Days before the scheduled end -> the column holding the YES price at that time.
+PRICE_COLUMNS = {7: "ref_price", 30: "ref_price_30", 90: "ref_price_90"}
+
 def wilson_interval(successes, n, z=1.96):
     if n<= 0:
         raise ValueError("n must be at least one")
@@ -47,12 +50,13 @@ def bucket_bounds(index):
         raise ValueError(f"bucket index must be 0 to {NUM_BUCKETS-1}, got {index}")
     return BUCKET_EDGES[index], BUCKET_EDGES[index+1]
 
-def similar_record(conn, price, exclude_recurring = False):
+def similar_record(conn, price, exclude_recurring = False, days = 7):
     target = bucket_index(price)
+    column = PRICE_COLUMNS[days]
 
     rows = conn.execute(
-        "SELECT ref_price, winner, tags FROM markets "
-        "WHERE winner IS NOT NULL AND ref_price IS NOT NULL" 
+        f"SELECT {column}, winner, tags FROM markets "
+        f"WHERE winner IS NOT NULL AND {column} IS NOT NULL"
     ).fetchall()
 
     n = 0

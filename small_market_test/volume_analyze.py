@@ -13,6 +13,10 @@ Take those already over $500,000 then, and measure the YES gap (YES rate minus p
   EXPLAINED     the range includes 0 and stays under +1.9 (half of 3.8)
   INCONCLUSIVE  anything else
 
+RESULT ON DEC 25: REAL (+1.2, range +0.4 to +2.2), but the leftover gap came from a separate bias in
+the record, fixed the same day: prices were counted back from the ACTUAL close. The first run read the
+old record (data/trustcheck.backup9.db). Running this now uses the corrected prices.
+
 Limits: markets that ended over $5,000,000 are not included. The downloads did not reach the bottom
 of every volume slice, so markets are weighted by how much of their slice was covered.
 """
@@ -79,7 +83,8 @@ def weighted_gap(df, rng=None, n=10_000):
 
 def load():
     app = sqlite3.connect(f"file:{APP_DB}?mode=ro", uri=True)
-    markets = pd.read_sql_query("SELECT id, event_id, volume, ref_price, winner, end_date FROM markets", app)
+    markets = pd.read_sql_query("SELECT id, event_id, volume, ref_price, winner, end_date FROM markets "
+        "WHERE ref_price IS NOT NULL", app)
     app.close()
     late = pd.read_sql_query("SELECT * FROM late", sqlite3.connect(f"file:{LATE_DB}?mode=ro", uri=True))
     df = markets.merge(late, on="id")

@@ -71,6 +71,8 @@ class Report(BaseModel):
     costs: list[Cost]
     similar_all: SimilarRecord | None
     similar_no_recurring: SimilarRecord | None
+    # The record used: prices from 7, 30 or 90 days before the scheduled end.
+    record_days: int
     flags: list[str]
     mid: float | None
     spread: float | None

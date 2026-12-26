@@ -172,11 +172,11 @@ def test_making_a_record_does_not_change_the_frame():
 
 # ---------- Parity: must match similar_record exactly ----------
 
-def assert_parity(conn):
-    df = frames().load_markets_frame(conn)
+def assert_parity(conn, days=7):
+    df = frames().load_markets_frame(conn, days)
     for price in PRICES:
         for exclude in (False, True):
-            old = similar_record(conn, price, exclude_recurring=exclude)
+            old = similar_record(conn, price, exclude_recurring=exclude, days=days)
             new = frames().similar_record_frame(df, price, exclude_recurring=exclude)
             # Exact ==, not approx: both should do the same division on the same whole numbers.
             assert new == old, f"price={price}, exclude_recurring={exclude}"
@@ -204,6 +204,7 @@ def test_matches_similar_record_on_the_real_database():
     # mode=ro opens the file read-only, so a test can never change the real data.
     conn = sqlite3.connect(f"{REAL_DB.as_uri()}?mode=ro", uri=True)
     try:
-        assert_parity(conn)
+        for days in (7, 30, 90):
+            assert_parity(conn, days)
     finally:
         conn.close()

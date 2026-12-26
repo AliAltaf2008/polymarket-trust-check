@@ -24,6 +24,8 @@ def init_db(conn):
             close_time TEXT,
             winner TEXT,
             ref_price REAL,
+            ref_price_30 REAL,
+            ref_price_90 REAL,
             tags TEXT,
             is_sports INTEGER,
             was_disputed INTEGER,
@@ -33,6 +35,12 @@ def init_db(conn):
         """
 
     )
+
+    # Databases made before Dec 25, 2026 don't have these two columns.
+    existing = {row[1] for row in conn.execute("PRAGMA table_info(markets)")}
+    for column in ("ref_price_30", "ref_price_90"):
+        if column not in existing:
+            conn.execute(f"ALTER TABLE markets ADD COLUMN {column} REAL")
 
     conn.commit()
 

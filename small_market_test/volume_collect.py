@@ -20,6 +20,7 @@ SOURCES = ["data/small_market_prices.db", "data/overnight.db"]
 VOLUME_MIN, VOLUME_MAX = 500_000, 5_000_000
 MAX_PAGES = 150
 WORKERS = 4
+RETRY_WAITS = [15, 30, 60, 120, 300, 600, 600, 900, 900, 1800]    # about 1.5 hours in total
 CALIBRATION = 60        # small markets read in full, to learn how Polymarket counts volume
 
 
@@ -73,34 +74,44 @@ def run_job(job):
         return market_id, err
 
 
+def read_group(pool, group):
+    """Read a group of markets. If every one fails the connection is down, so wait and try again."""
+    for wait in [*RETRY_WAITS, None]:
+        results = list(pool.map(run_job, group))
+        if wait is None or any(len(r) > 2 for r in results):
+            return results
+        print(f"No connection. Trying again in {wait}s", flush=True)
+        time.sleep(wait)
+
+
 def main():
     out = sqlite3.connect(OUT_DB)
     out.execute("CREATE TABLE IF NOT EXISTS late (id TEXT PRIMARY KEY, kind, shares, dollars, pages, status)")
     done = {row[0] for row in out.execute("SELECT id FROM late")}
     todo = [job for job in jobs() if job[0] not in done]
     print(f"{len(todo)} markets to read ({len(done)} already done). Ctrl+C stops it safely.", flush=True)
-    started, count, failed_in_a_row = time.time(), 0, 0
+    started, count, failed = time.time(), 0, 0
     with ThreadPoolExecutor(WORKERS) as pool:
         # In small groups, so Ctrl+C stops quickly and progress is saved often.
         for start in range(0, len(todo), 20):
-            for result in pool.map(run_job, todo[start:start + 20]):
-                if len(result) == 2:
-                    failed_in_a_row += 1
-                    print(f"market {result[0]} failed: {result[1]!r}", flush=True)
-                else:
-                    failed_in_a_row = 0
-                    count += 1
-                    out.execute("INSERT OR REPLACE INTO late VALUES (?,?,?,?,?,?)", result)
+            results = read_group(pool, todo[start:start + 20])
+            good = [r for r in results if len(r) > 2]
+            out.executemany("INSERT OR REPLACE INTO late VALUES (?,?,?,?,?,?)", good)
             out.commit()
-            if failed_in_a_row >= 20:
-                print("\nEvery request is failing. Send Claude the last error. Run again to carry on.")
+            count += len(good)
+            failed += len(results) - len(good)
+            if not good:
+                print(f"\nStill failing: {results[-1][1]!r}. Run the same command to carry on.")
                 break
             if (start // 20) % 5 == 4:
                 minutes = (time.time() - started) / 60
                 left = minutes / max(count, 1) * (len(todo) - start - 20)
                 print(f"{count} read, {minutes:.0f} min, about {left:.0f} min left", flush=True)
         else:
-            print("\nDone. Next: python -m small_market_test.volume_analyze")
+            if failed:
+                print(f"\n{failed} markets failed. Run the same command once more to fill them in.")
+            else:
+                print("\nDone. Next: python -m small_market_test.volume_analyze")
     out.close()
 
 

@@ -3,12 +3,12 @@ import pandas as pd
 import numpy as np
 
 from trustcheck.ingest import is_recurring
-from trustcheck.stats import MIN_SAMPLE, bucket_bounds, bucket_index, wilson_interval
+from trustcheck.stats import MIN_SAMPLE, PRICE_COLUMNS, bucket_bounds, bucket_index, wilson_interval
 
 MARKETS_QUERY = """
-SELECT id, event_id, ref_price, winner, tags
+SELECT id, event_id, {column} AS ref_price, winner, tags
 FROM markets
-WHERE winner IS NOT NULL AND ref_price IS NOT NULL
+WHERE winner IS NOT NULL AND {column} IS NOT NULL
 
 """
 
@@ -17,8 +17,8 @@ def _tags_are_recurring(tags):
         return False
     return is_recurring(json.loads(tags))
 
-def load_markets_frame(conn):
-    df = pd.read_sql_query(MARKETS_QUERY, conn)
+def load_markets_frame(conn, days=7):
+    df = pd.read_sql_query(MARKETS_QUERY.format(column=PRICE_COLUMNS[days]), conn)
 
     df["yes"] = df["winner"] == "Yes"
 

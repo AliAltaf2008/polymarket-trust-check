@@ -208,7 +208,7 @@ if url:
         # Reasons the record may not fit. They stay on the main card so nobody misses them.
         if record is not None and record["enough"]:
             if report["far_from_end"]:
-                st.info("This record is based on prices 7 days before close. "
+                st.info(f"This record is based on prices {report['record_days']} days before the scheduled end. "
                         "This market ends much later, so the comparison may not fit.")
             volume, floor = report["volume"], report["sample_floor"]
             if volume is not None and floor is not None and volume < floor:
@@ -263,7 +263,7 @@ if url:
             if r is not None and r["enough"]:
                 st.markdown(range_bar(*r["interval"], r["rate"]), unsafe_allow_html=True)
             st.caption(similar_line(label, r))
-        st.caption("Resolved non-sports markets from 2023 to 2026, using the price about 7 days before close. "
+        st.caption(f"Resolved non-sports markets from 2023 to 2026, using the price {report['record_days']} days before the scheduled end. "
                    "Past markets do not predict this one.")
 
         st.markdown("#### What the terms mean")

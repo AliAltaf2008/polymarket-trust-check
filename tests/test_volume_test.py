@@ -1,4 +1,7 @@
 """Checks for the late-volume test, on made-up markets where the right answer is known."""
+import sqlite3
+
+import httpx
 import numpy as np
 import pandas as pd
 
@@ -55,3 +58,22 @@ def test_late_trading_alone_creates_a_gap_that_the_test_removes():
 def test_a_real_gap_survives():
     df = simulated(4)
     assert va.verdict(*va.weighted_gap(df[df["then"] >= 500_000], n=1000)[1:]) == "REAL"
+
+
+def test_collector_waits_out_a_dropout_and_fills_every_market(monkeypatch, tmp_path):
+    calls, waits = [], []
+
+    def flaky(condition_id, ref_ts):
+        calls.append(condition_id)
+        if 25 <= len(calls) <= 70:              # the connection drops partway through
+            raise httpx.ConnectError("wifi")
+        return 1.0, 0.5, 1, "complete"
+
+    monkeypatch.setattr(vc, "OUT_DB", str(tmp_path / "late.db"))
+    monkeypatch.setattr(vc, "jobs", lambda: [(str(i), f"c{i}", 0, "big") for i in range(100)])
+    monkeypatch.setattr(vc, "late_trading", flaky)
+    monkeypatch.setattr(vc.time, "sleep", waits.append)
+    vc.main()
+    vc.main()                                   # fills in the few that failed at the edges
+    assert sqlite3.connect(vc.OUT_DB).execute("SELECT COUNT(*) FROM late").fetchone()[0] == 100
+    assert waits

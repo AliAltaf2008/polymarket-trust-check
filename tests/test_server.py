@@ -46,6 +46,8 @@ def server(monkeypatch, tmp_path):
     init_db(conn)
     for i in range(50):
         upsert_record(conn, {"id": str(i), "ref_price": 0.03, "winner": "Yes" if i < 2 else "No"})
+    conn.execute("UPDATE markets SET ref_price_90 = ref_price")      # the test market ends in 2030
+    conn.commit()
     conn.commit()
     conn.close()
 

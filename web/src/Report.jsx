@@ -187,7 +187,8 @@ export default function Report({ report, updating }) {
                 ))}
               </div>
               <p>
-                {countHits(record)} of {record.n} past markets. Their prices are from 7 days before they closed
+                {countHits(record)} of {record.n} past markets. Their prices are from {report.record_days} days
+                before they were due to end
                 {report.far_from_end && ". This market ends much later so the comparison may not fit"}
                 {lessTrading &&
                   ". This market has less trading than any of those markets so the comparison may not fit it well"}

@@ -10,7 +10,7 @@ from trustcheck.ingest import (
     winner,
     build_record,
     skip_reason,
-    anchor_time,
+    closed_before,
 )
 
 from trustcheck.ingest import RECURRING_TAGS, is_recurring
@@ -271,32 +271,33 @@ def test_winner_is_reported_before_missing_token():
 
 
 
-def test_disputed_market_uses_the_deadline():
-    assert anchor_time("2026-06-15T00:00:00Z", "2026-06-18T00:32:19Z") == "2026-06-15T00:00:00Z"
+END = "2025-06-30T12:00:00Z"
 
 
-def test_early_close_uses_the_close_time():
-    assert anchor_time("2025-06-23T12:00:00Z", "2025-04-17T08:51:19Z") == "2025-04-17T08:51:19Z"
+@pytest.mark.parametrize("close, days, expected", [
+    ("2025-05-10T08:00:00Z", 7, True),        # weeks before the scheduled end
+    ("2025-05-10T08:00:00Z", 90, False),      # but still open 90 days before it
+    ("2025-06-26T08:00:00Z", 7, False),       # early, but still open a week before the end
+    ("2025-06-23T12:00:00Z", 7, True),        # closed at exactly the price time
+    ("2025-07-02T08:00:00Z", 7, False),       # closed late
+])
+def test_closed_before(close, days, expected):
+    assert closed_before(END, close, days) is expected
 
 
-def test_same_day_close_uses_the_deadline():
-    assert anchor_time("2025-01-20T12:00:00Z", "2025-01-20T22:51:36Z") == "2025-01-20T12:00:00Z"
+# The look-ahead bug: an early close must never move the date the price is taken from.
+def test_the_actual_close_does_not_change_the_anchor():
+    raw = {**RAW_MARKET, "endDate": END, "umaEndDate": "2025-06-26T08:00:00Z"}
+    assert build_record(raw)["anchor_time"] == END
 
 
-def test_missing_end_date_falls_back_to_close():
-    assert anchor_time(None, "2025-01-20T22:51:36Z") == "2025-01-20T22:51:36Z"
+def test_market_closed_before_the_price_date_is_skipped():
+    record = {**clean_record(), "anchor_time": END, "close_time": "2025-05-10T08:00:00Z"}
+    assert skip_reason(record) == "closed_early"
 
 
-def test_missing_close_time_falls_back_to_end_date():
-    assert anchor_time("2025-01-20T12:00:00Z", None) == "2025-01-20T12:00:00Z"
-
-
-def test_both_missing_gives_none():
-    assert anchor_time(None, None) is None
-
-
-def test_tie_returns_end_date():
-    assert anchor_time("2025-01-20T12:00:00Z", "2025-01-20T12:00:00+00:00") == "2025-01-20T12:00:00Z"
+def test_missing_end_date_is_skipped():
+    assert skip_reason({**clean_record(), "anchor_time": None}) == "no_end_date"
 
 
 def test_build_record_includes_anchor_time():

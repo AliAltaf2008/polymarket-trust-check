@@ -8,6 +8,7 @@ from trustcheck.report import (
     build_report,
     cost_line,
     cost_per_share,
+    pick_record_days,
     sample_volume_floor,
     similar_line,
 )
@@ -326,14 +327,40 @@ def test_days_until_end(raw, expected):
 
 
 @pytest.mark.parametrize("end, far", [
-    ("2027-01-21T00:00:00Z", False),      # exactly 30 days
-    ("2027-01-22T00:00:00Z", True),
+    ("2027-06-20T00:00:00Z", False),      # exactly 180 days
+    ("2027-06-21T00:00:00Z", True),
     ("2028-11-07T00:00:00Z", True),
     (None, False),
 ])
 def test_far_from_end(end, far):
     report = build_report({**MARKET, "endDate": end}, BOOK, make_conn(), now=NOW)
     assert report["far_from_end"] is far
+
+
+@pytest.mark.parametrize("days_left, expected", [
+    (None, 7), (-3, 7), (0, 7), (14, 7), (14.1, 30), (52, 30), (52.1, 90), (700, 90),
+])
+def test_pick_record_days(days_left, expected):
+    assert pick_record_days(days_left) == expected
+
+
+# Protects against comparing a far-off market with prices taken a week before the end.
+@pytest.mark.parametrize("end, days, yes", [
+    ("2026-12-28T00:00:00Z", 7, 1),
+    ("2027-01-21T00:00:00Z", 30, 2),
+    ("2027-03-22T00:00:00Z", 90, 3),
+])
+def test_report_uses_the_record_that_fits_the_time_left(end, days, yes):
+    conn = make_conn()
+    for i in range(3):
+        upsert_record(conn, {"id": str(i), "winner": "Yes", "volume": 100.0 * (i + 1)})
+    conn.execute("UPDATE markets SET ref_price = 0.4 WHERE id IN ('2')")
+    conn.execute("UPDATE markets SET ref_price_30 = 0.4 WHERE id IN ('1', '2')")
+    conn.execute("UPDATE markets SET ref_price_90 = 0.4")
+    report = build_report({**MARKET, "endDate": end}, BOOK, conn, now=NOW)
+    assert report["record_days"] == days
+    assert report["similar_all"]["n"] == report["similar_no_recurring"]["n"] == yes
+    assert report["sample_floor"] == {7: 300.0, 30: 200.0, 90: 100.0}[days]
 
 
 def test_rules_come_through():

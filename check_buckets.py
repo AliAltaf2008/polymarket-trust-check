@@ -1,8 +1,11 @@
 """Print the similar_record table for a few reference prices.
 
 Usage (from the project root):
-    python check_buckets.py
+    python check_buckets.py          the 7-day record
+    python check_buckets.py 30       prices from 30 days before the scheduled end (or 90)
 """
+import sys
+
 from trustcheck.db import get_connection
 from trustcheck.frames import event_interval, load_markets_frame
 from trustcheck.stats import MIN_SAMPLE, bucket_index, similar_record
@@ -18,7 +21,8 @@ def pct(x):
 
 # get_connection() opens the same database file the app uses.
 conn = get_connection()
-df = load_markets_frame(conn)      # the same markets as a DataFrame, for the event range
+days = int(sys.argv[1]) if len(sys.argv) > 1 else 7
+df = load_markets_frame(conn, days)      # the same markets as a DataFrame, for the event range
 
 # The header row. ">8" means "right-align in 8 characters", so the columns line up.
 print(f"{'price':>6} {'bucket':>11} {'set':>8} {'n':>4} {'yes':>4} {'rate':>6} {'95% interval':>16} {'events':>6} {'event range':>16}  n>={MIN_SAMPLE}")
@@ -26,7 +30,7 @@ print(f"{'price':>6} {'bucket':>11} {'set':>8} {'n':>4} {'yes':>4} {'rate':>6} {
 for price in PRICES:
     # Each price is checked twice: all markets, then without recurring ones.
     for label, exclude in [("all", False), ("excl rec", True)]:
-        r = similar_record(conn, price, exclude_recurring=exclude)
+        r = similar_record(conn, price, exclude_recurring=exclude, days=days)
 
         low, high = r["bucket"]                       # unpack the (low, high) pair
         if r["interval"] is None:
