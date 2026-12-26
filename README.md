@@ -86,31 +86,41 @@ python run_ingest.py 50000 500000 400 50 2023-01-01 2024-01-01
 
 #### What the current database holds
 
-22,288 resolved markets have at least one usable price. End dates run from January 2023 to November
-2026, and about 87% are from 2025 and 2026.
+37,172 resolved markets have at least one usable price. End dates run from January 2023 to November
+2026, and about 92% are from 2025 and 2026 (66% from 2026 alone).
 
 | Price taken before the scheduled end | Markets | Events | Recurring | Disputed (kept) |
 |---|---|---|---|---|
-| 7 days | 20,289 | 8,888 | 5,091 | 292 |
-| 30 days | 11,517 | 5,306 | 1,559 | 193 |
-| 90 days | 4,384 | 2,227 | 92 | 85 |
+| 7 days | 35,173 | 11,974 | 10,047 | 388 |
+| 30 days | 18,800 | 6,876 | 2,834 | 239 |
+| 90 days | 6,475 | 2,731 | 142 | 101 |
 
-By volume, the 7-day record has 9,538 markets at $5,000–$42,600, 7,871 at $42,600–$500,000 and 2,880
+By volume, the 7-day record has 20,251 markets at $5,000–$42,600, 11,917 at $42,600–$500,000 and 3,005
 above $500,000. Polymarket counts volume in shares, not dollars spent: 1,000 shares bought at 5¢ add
 1,000 to the volume. The file also holds 2,038 resolved markets with no usable price and 100
 unresolved ones. The record ignores both.
 
-Most of these markets were added on 2026-12-24 and 25, in two downloads that work through narrow
-volume slices for each year and limit how many markets one event can add to a slice (about 3):
+Most of these markets were added from 2026-12-24 to 26, in two downloads that work through narrow
+volume slices for each year and limit how many markets one event can add to a slice (about 3). An event
+can still appear in several slices: the largest one has 28 markets in the 7-day record.
 
 - `python -m small_market_test.collect`: 2,830 markets ($1,000 to $5,000,000 of volume; only those
   over $5,000 were added)
-- `python -m small_market_test.overnight`: 20,081 markets ($5,000 to $5,000,000), stopped by hand
-  before every slice was finished, so 2025 and 2026 still have more
+- `python -m small_market_test.overnight`: 34,965 markets ($5,000 to $5,000,000) over several runs, until
+  every slice was finished
 
 The 30 and 90 day prices, and the corrected 7-day ones (see "Why the scheduled end" below), came from
-`python -m small_market_test.horizon_collect` and `python -m small_market_test.build_horizons`.
+`small_market_test/horizon_collect.py` and `small_market_test/build_horizons.py`.
 `run_ingest.py` only saves the 7-day price.
+
+To add a finished `overnight` download, run these in order. Each step reads the copy the one before it
+made, and the app's own database isn't changed until you replace it with the last file:
+
+```zsh
+python -m small_market_test.add_overnight
+python -m small_market_test.horizon_collect data/trustcheck.new.db
+python -c "from small_market_test.build_horizons import build; print(build('data/trustcheck.final.db', 'data/trustcheck.new.db'))"
+```
 
 64 older markets with unreliable 50¢ prices were removed (see "Placeholder prices" below), using
 `small_market_test/check_placeholders.py` and `small_market_test/build_record.py`.
@@ -211,7 +221,7 @@ A best bid under $100 lowers the rating by one step.
   dropped if its reference price is 49–51¢ and every earlier price in the previous day is too, or
   there are no earlier prices (`is_placeholder` in `trustcheck/ingest.py`).
 - **NO side:** a NO price is looked up as its YES equivalent (NO at 97¢ is YES at 3¢), and the result
-  is flipped (103 of 4,572 YES becomes 4,469 of 4,572 NO).
+  is flipped (159 of 7,360 YES becomes 7,201 of 7,360 NO).
 - **Markets that end much later:** the card shows a note when the end date is more than 180 days
   away, because even the 90-day record is a weak match.
 - **Price buckets:** the current midpoint is placed in one of these ranges (`BUCKET_EDGES` in
@@ -226,11 +236,11 @@ A best bid under $100 lowers the rating by one step.
   `Recurring`, `Tweet Markets`, `Weekly` or `Monthly` (capitalization ignored). Many near-identical
   copies of one series could otherwise dominate a bucket.
 - **Why the buckets are narrow at low prices:** in the current data, outcomes change quickly near 0.
-  Markets priced under 1% had 19 YES out of 5,202 (0.4%), while 1–5% had 103 YES out of 4,572 (2.3%). One wide
+  Markets priced under 1% had 27 YES out of 8,209 (0.3%), while 1–5% had 159 YES out of 7,360 (2.2%). One wide
   0–5% bucket would blend them and overstate the chance for a 0.2¢ market. There are enough markets
   at low prices to split them and still keep every bucket above 30.
-- **Why 50–70% is split in two:** 50–60% had 284 YES out of 580 (49.0%) and 60–70% had 338 out of 548
-  (61.7%). One bucket would hide the difference.
+- **Why 50–70% is split in two:** 50–60% had 580 YES out of 1,086 (53.4%) and 60–70% had 616 out of
+  1,014 (60.7%). One bucket would hide the difference.
 
 ### Why the scheduled end, and not the actual close
 
@@ -241,6 +251,7 @@ after their price had faded. YES looked more likely than it was.
 
 Counting back from the scheduled end uses only what was known at the time. The 3,975 markets that had
 already closed a week before their scheduled end have no 7-day price, and 2,362 others got a new one.
+This table compares the two rules on the record as it was then, before the last 14,884 markets were added.
 
 | Price | YES rate, old rule | YES rate, scheduled end |
 |---|---|---|
@@ -256,28 +267,28 @@ already closed a week before their scheduled end have no 7-day price, and 2,362 
 
 ### Are prices more accurate closer to the end?
 
-Yes. For the 3,525 markets with a price at all three dates, the Brier score (the average squared
-distance between the price and the result, lower is better) falls from 0.072 at 90 days to 0.047 at 30
-days and 0.035 at 7 days.
+Yes. For the 5,471 markets with a price at all three dates, the Brier score (the average squared
+distance between the price and the result, lower is better) falls from 0.073 at 90 days to 0.049 at 30
+days and 0.038 at 7 days.
 
 ### Do related markets make the 95% range too narrow?
 
-The Wilson range assumes every market is independent, but some belong to the same event: the 20,289
-markets in the 7-day record come from 8,888 events. To check whether that matters, `event_interval` in
+The Wilson range assumes every market is independent, but some belong to the same event: the 35,173
+markets in the 7-day record come from 11,974 events. To check whether that matters, `event_interval` in
 `trustcheck/frames.py` redraws whole events at random 10,000 times (a bootstrap) and takes the
 middle 95% of the YES rates.
 
 | Bucket | Markets | Events | Wilson range | Event range |
 |---|---|---|---|---|
-| 0–1% | 5,202 | 2,592 | 0.2–0.6% | 0.2–0.5% |
-| 1–5% | 4,572 | 3,168 | 1.9–2.7% | 1.8–2.7% |
-| 5–10% | 1,879 | 1,445 | 6.0–8.3% | 6.0–8.3% |
-| 10–20% | 2,132 | 1,557 | 13.0–16.0% | 13.0–15.9% |
-| 20–30% | 1,293 | 1,115 | 21.1–25.7% | 21.0–25.6% |
-| 30–50% | 1,600 | 1,292 | 32.6–37.2% | 32.5–37.2% |
-| 50–60% | 580 | 500 | 44.9–53.0% | 44.8–53.2% |
-| 60–70% | 548 | 501 | 57.5–65.7% | 57.4–65.9% |
-| 70–100% | 2,483 | 2,041 | 87.4–89.9% | 87.4–90.0% |
+| 0–1% | 8,209 | 3,355 | 0.2–0.5% | 0.2–0.5% |
+| 1–5% | 7,360 | 4,534 | 1.9–2.5% | 1.8–2.6% |
+| 5–10% | 3,043 | 2,251 | 6.6–8.5% | 6.6–8.5% |
+| 10–20% | 3,896 | 2,597 | 14.7–17.0% | 14.8–16.9% |
+| 20–30% | 2,741 | 2,086 | 21.8–25.0% | 21.8–24.9% |
+| 30–50% | 3,245 | 2,335 | 34.2–37.5% | 34.2–37.5% |
+| 50–60% | 1,086 | 867 | 50.4–56.4% | 50.1–56.8% |
+| 60–70% | 1,014 | 880 | 57.7–63.7% | 57.5–63.9% |
+| 70–100% | 4,579 | 3,644 | 88.6–90.3% | 88.5–90.4% |
 
 In every bucket the two ranges nearly agree, so related markets make little difference and the card
 uses Wilson. `python check_buckets.py` prints this comparison, and `python check_buckets.py 30` or `90`
@@ -305,7 +316,8 @@ here is the final total, not the volume at the time of the price, which could af
 
 ### Do big markets resolve YES more often than priced?
 
-They seemed to: with the old price rule, YES won 3.5 points more often than priced in markets that
+This test was run on 3,280 big markets before the last 14,884 markets were added. They seemed to: with
+the old price rule, YES won 3.5 points more often than priced in markets that
 ended over $500,000. Two biases explain it.
 
 - **Selection:** final volume includes trading after the price was taken, and a surprise YES attracts
@@ -329,13 +341,15 @@ in this test. The scripts are `small_market_test/volume_collect.py` and `volume_
    market today.
 6. **Very small markets are not in the sample.** The smallest market in the record had about $5,000 of
    volume, and the card shows a notice for markets below that. Many small markets are also dropped
-   because they have no usable price a week before they close (79% of those from $5,000 to $10,000).
+   because they have no usable price a week before they close (about 85% of those from $5,000 to $10,000).
 7. **Some fast markets are missing.** Markets saved before the scheduled-end fix needed a price a week
    before their actual close, so ones that closed within days of opening were dropped. That could make
    YES look slightly less likely than it is.
-8. **Scheduled ends can be edited.** The record uses the end date Polymarket lists today. Where a
+8. **Recent markets dominate.** About 68% of the 7-day record is from 2026, so it mostly describes how
+   Polymarket behaves now. The 90-day record is the smallest, and its ranges are up to ±7 points.
+9. **Scheduled ends can be edited.** The record uses the end date Polymarket lists today. Where a
    question names a deadline, 91% are within a day of it.
-9. **Validated on one market so far.** The live-site comparison covers one market on one day.
+10. **Validated on one market so far.** The live-site comparison covers one market on one day.
    Other fee rates and price levels follow the same formula but haven't been checked by hand.
 
 ## Validation

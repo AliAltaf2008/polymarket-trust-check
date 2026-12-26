@@ -87,3 +87,47 @@ def test_waits_out_a_dropout_and_resumes(world, monkeypatch):
     hc.main()
     hc.main()
     assert len(saved()) == 100
+
+
+def details(end=END, close="2025-06-30T15:00:00Z", price=0.3, days=7):
+    return ("1", end, close, price, reference_time(end, days))
+
+
+@pytest.mark.parametrize("market, created, needed", [
+    (details(), "2025-01-01T00:00:00Z", True),                                # open long enough for both
+    (details(), "2025-05-01T00:00:00Z", True),                                # 30 days only
+    (details(), "2025-06-10T00:00:00Z", False),                               # opened 20 days before the end
+    (details(close="2025-05-21T00:00:00Z"), "2025-01-01T00:00:00Z", True),    # closed 40 days early: 90 is possible
+    (details(close="2025-05-21T00:00:00Z"), "2025-05-01T00:00:00Z", False),   # 40 days early and too new for 90
+    (details(price=None), "2025-06-10T00:00:00Z", True),                      # the 7 day price is missing
+    (details(days=9), "2025-06-10T00:00:00Z", True),                          # its price is from the wrong day
+    (details(close=None), "2025-06-10T00:00:00Z", True),
+    (details(close="2025-06-30 15:00:00.260743+00:00:00"), "2025-06-10T00:00:00Z", False),
+    (details(), None, True),                                                  # unknown creation date
+])
+def test_only_asks_when_a_price_could_be_added(market, created, needed):
+    assert hc.needs_history(market, created) is needed
+
+
+def test_a_skipped_market_is_marked_done_without_a_request(world, monkeypatch, tmp_path, capsys):
+    copy = str(tmp_path / "copy.db")
+    conn = sqlite3.connect(copy)
+    init_db(conn)
+    upsert_record(conn, {"id": "500", "end_date": END, "close_time": END, "winner": "No",
+                         "ref_price": 0.2, "ref_ts": reference_time(END, 7)})
+    conn.close()
+
+    def created_late(url, params):
+        body = world["get"](url, params)
+        for market in body.get("markets", []):
+            market["createdAt"] = "2025-06-10T00:00:00Z"
+        return body
+
+    monkeypatch.setattr(hc, "_get_json", created_late)
+    hc.main(copy)                       # reads the named database, not the app's
+    assert [r[0] for r in saved()] == ["500"]
+    assert json.loads(saved()[0][1]) == {"7": [], "30": [], "90": []}
+    assert world["calls"]["history"] == 0
+    assert "1 needed no price request" in capsys.readouterr().out
+    hc.main(copy)
+    assert world["calls"]["batch"] == 1
